@@ -616,10 +616,12 @@ class ViewWindow (MainWindow):
 # --------------------------------------------------------------------------
 
 # Compiled artifacts (g++/JIT inputs, generated parsers, .bin outputs)
-# all land in ./_output/. Created at startup so Project menu actions can
-# write into it without checking. The .bin extension on Linux executables
-# makes `rm _output/*.bin` a clean rule for makefiles.
-output_dir = os.path.join (os.path.abspath (sys.path [0]), "_output")
+# all land in <project root>/_output/ (NOT view/_output - sys.path [0] is
+# the view/ directory, the project root is one level up). Created at
+# startup so Project menu actions can write into it without checking.
+# The .bin extension on Linux executables makes `rm _output/*.bin` a
+# clean rule for makefiles.
+output_dir = os.path.join (os.path.dirname (work_dir), "_output")
 os.makedirs (output_dir, exist_ok = True)
 
 # Print the full call stack on uncaught exceptions, keep the editor running.
