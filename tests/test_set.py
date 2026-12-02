@@ -2,8 +2,8 @@
 """Smoke-test the set/ examples (sample sources: JSON, XML, text I/O).
 
 The same machinery as tests/test_t_examples.py, just for the
-[set-examples] section of view/tools.ini. The generated .t.py / .t.cpp
-files land in _output/set/ (gitignored); the generated .t.py gets the
+[set-examples] section of view/tools.ini. The generated <name>_output.py / <name>_output.cpp
+files land in _output/set/ (gitignored); the generated <name>_output.py gets the
 executable bit.
 
 Usage:

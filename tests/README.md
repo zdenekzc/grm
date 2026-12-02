@@ -48,7 +48,7 @@ examples to exit cleanly.
 
 The generated `.t.py` / `.t.cpp` files land in `_output/t-examples/`
 (gitignored), so the `.t` sources themselves stay clean; the generated
-`.t.py` gets the executable bit.
+The generated `<name>_output.py` gets the executable bit.
 
 ### test_set.py — `set/` examples smoke test
 
@@ -131,7 +131,7 @@ declarations for the `#include` lines.
 
 Qt examples for the simple-view IDE (application, button, component,
 window, ...) wired into the Examples menu via `view/tools.ini`. The
-generated `.t.cpp` / `.t.py` outputs are not kept in git — the test
+generated `<name>_output.cpp` / `<name>_output.py` outputs are not kept in git — the test
 writes them into `_output/tests/t-examples/`.
 
 ## Running

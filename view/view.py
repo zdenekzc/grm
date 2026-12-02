@@ -385,11 +385,13 @@ class ViewWindow (MainWindow):
        self.checkModifiedOnDisk (editor)
 
        src = os.path.abspath (fileName)
-       name = os.path.basename (src)
+       # generated names: <stem>_output.py / <stem>_output.cpp
+       # (one extension, like gibbon: component_output.py)
+       out_base = os.path.splitext (os.path.basename (src)) [0] + "_output"
        out_dir = os.path.join (os.path.dirname (os.path.abspath (sys.path [0])),
                                "_output", os.path.basename (os.path.dirname (src)))
-       cpp_path = os.path.join (out_dir, name + ".cpp")
-       py_path  = os.path.join (out_dir, name + ".py")
+       cpp_path = os.path.join (out_dir, out_base + ".cpp")
+       py_path  = os.path.join (out_dir, out_base + ".py")
 
        root = os.path.dirname (os.path.abspath (sys.path [0]))
        compile_script = os.path.join (root, "cmm", "cmm_compile.py")

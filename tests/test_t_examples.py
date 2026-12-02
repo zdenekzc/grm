@@ -2,15 +2,16 @@
 """Smoke-test the .t GUI examples (tests/t-examples/).
 
 For each example listed in view/tools.ini:
-  1. compile  — run cmm/cmm_run.py to produce <name>.t.py
-  2. start    — execute the generated .t.py with a short timeout
+  1. compile  — run cmm/cmm_run.py to produce <name>_output.py
+  2. start    — execute the generated <name>_output.py with a short timeout
   3. judge    — TIMEOUT (still alive after timeout = "running OK"),
                 EXIT0 (exited cleanly within timeout), or
                 FAIL (non-zero exit + first stderr lines).
 
-The generated .t.py / .t.cpp files land in _output/t-examples/
+The generated <name>_output.py / <name>_output.cpp files land in
+_output/t-examples/
 (gitignored) — the .t sources themselves stay clean, and the generated
-.t.py gets the executable bit (it has a #! line).
+The generated .py gets the executable bit (it has a #! line).
 
 Usage:
   ./tests/test_t_examples.py                # default 2 s run timeout
@@ -42,7 +43,7 @@ SECTION_PREFIX = "tests/t-examples/"
 # Generated outputs go to _output/t-examples/ (gitignored). cmm_run.py
 # joins out_dir + path, so we run it from the source's directory with
 # the bare file name: out_dir=_output/t-examples + button.t →
-# _output/t-examples/button.t.py.
+# _output/t-examples/button_output.py (one extension, like gibbon).
 OUT_DIR = os.path.join (ROOT, "_output")
 
 # ANSI colors (tools.py renders them in the editor's Info panel; harmless
@@ -74,7 +75,8 @@ def compile_one (path) :
     nested = os.path.join (OUT_DIR, src_dir)
     if not os.path.isdir (nested) :
         os.makedirs (nested)
-    generated = os.path.join (final_dir, name + ".py")
+    generated = os.path.join (final_dir, os.path.splitext (name) [0] + "_output.py")
+    out_base = os.path.splitext (name) [0] + "_output"
     cmd = [sys.executable, os.path.join (ROOT, "cmm", "cmm_run.py"),
            "-o", OUT_DIR, path]
     try :
@@ -82,12 +84,12 @@ def compile_one (path) :
                                timeout = 30, cwd = ROOT)
     except subprocess.TimeoutExpired :
         return False, generated, "compile timed out (30 s)"
-    # cmm_run.py wrote OUT_DIR/<src_dir>/<name>.t.{py,cpp} — move them
+    # cmm_run.py wrote OUT_DIR/<src_dir>/<name>_output.{py,cpp} — move them
     # one directory up, to _output/<out_sub>/.
     for ext in (".py", ".cpp") :
-        nested_file = os.path.join (nested, name + ext)
+        nested_file = os.path.join (nested, out_base + ext)
         if os.path.isfile (nested_file) :
-            os.replace (nested_file, os.path.join (final_dir, name + ext))
+            os.replace (nested_file, os.path.join (final_dir, out_base + ext))
     # Uklid prázdných vnořených adresářů (_output/tests/t-examples → …).
     d = nested
     while d != OUT_DIR and os.path.isdir (d) :
@@ -99,7 +101,7 @@ def compile_one (path) :
     if proc.returncode != 0 or not os.path.isfile (generated) :
         tail = (proc.stderr or proc.stdout or "").splitlines () [-3:]
         return False, generated, "\n        ".join (tail)
-    # Vygenerovaný .t.py je spustitelný skript (má #! na prvním řádku).
+    # Vygenerovaný <name>_output.py je spustitelný skript (má #! na prvním řádku).
     os.chmod (generated, 0o755)
     return True, generated, ""
 

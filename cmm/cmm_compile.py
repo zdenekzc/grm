@@ -3,10 +3,12 @@
 
 Runs cmm/cmm_run.py from the project root — .t sources reference data
 files like "set/json.t" relative to the cwd, so the compile must not
-change directory — and relocates the generated .t.py / .t.cpp one
-directory up, to _output/<source directory name>/ (tests/t-examples →
-_output/t-examples, set → _output/set). Same layout as
-tests/test_t_examples.py; the .t sources themselves stay clean.
+change directory — and relocates the generated <name>_output.py /
+<name>_output.cpp one directory up, to _output/<source directory
+name>/ (tests/t-examples → _output/t-examples, set → _output/set).
+Same layout as tests/test_t_examples.py; the .t sources themselves
+stay clean. One extension only (like gibbon: component_output.py,
+not component.t.py).
 
 Used by the IDE's "Run T File" action (view/view.py), which afterwards
 loads both generated files into the editor and runs the .py.
@@ -46,11 +48,13 @@ def main () :
     if proc.returncode != 0 :
         sys.exit (proc.returncode)
 
-    # Přesuň vygenerované soubory o úroveň výš do _output/<sub>/.
+    # Přesuň vygenerované soubory o úroveň výš do _output/<sub>/
+    # (cmm_run.py je píše jako <stem>_output.py / <stem>_output.cpp).
+    out_base = os.path.splitext (name) [0] + "_output"
     for ext in (".py", ".cpp") :
-        nested_file = os.path.join (nested, name + ext)
+        nested_file = os.path.join (nested, out_base + ext)
         if os.path.isfile (nested_file) :
-            target = os.path.join (final_dir, name + ext)
+            target = os.path.join (final_dir, out_base + ext)
             os.replace (nested_file, target)
             print ("wrote", target)
 

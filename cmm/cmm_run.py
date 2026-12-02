@@ -44,8 +44,11 @@ grammarFileName = os.path.join (cmm_dir, "cmm.g")
 parserFileName = os.path.join (tmp_dir, "cmm_parser.py")
 productFileName = os.path.join (tmp_dir, "cmm_product.py")
 
-cppOutputFileName = os.path.join (out_dir, inputFileName + ".cpp") # original_file_name.original_extension.cpp
-pythonOutputFileName = os.path.join (out_dir, inputFileName + ".py")
+# vystup: <jmeno>_output.py / <jmeno>_output.cpp (jako v gibbonu, jedna
+# pripona - drive component.t.py / component.t.cpp)
+out_base = os.path.splitext (os.path.basename (inputFileName)) [0] + "_output"
+cppOutputFileName = os.path.join (out_dir, os.path.dirname (inputFileName), out_base + ".cpp")
+pythonOutputFileName = os.path.join (out_dir, os.path.dirname (inputFileName), out_base + ".py")
 
 # --------------------------------------------------------------------------
 
