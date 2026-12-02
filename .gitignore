@@ -20,3 +20,10 @@ __pycache__/
 *~
 .kate-swp
 .swp
+
+# vala-view: generated parsers (make/translate-cmm.sh, make clean)
+lang/vala/view/cmm_parser.vala
+lang/vala/view/cmm_product.vala
+lang/vala/view/pas_parser.vala
+lang/vala/view/pas_product.vala
+lang/vala/view/vala-view*.bin
