@@ -1,689 +1,597 @@
-//
-/* fltk-view.cc */
+/* fltk-view.cc — malé IDE pro generovaný C++ parser (gramatika cmm.g).
+
+   Obdoba vala-view (lang/vala/view) ve FLTK:
+     - File > Open .cc: zdrojový soubor do záložky (slovník otevřených
+       souborů — znovuotevření přepne na existující záložku),
+     - File > Parse C--: parser z cmm.g postaví AST; stromy Classes a
+       AST vlevo (generované subitems ()/type_name ()), tabulka
+       Properties vpravo (generované properties (PropertyIfc *)),
+       Parser output je text AST z produktu s reálnými predikáty
+       (python3 lang/vala/view/product.py),
+     - klik do stromu: properties + skok na řádek uzlu ve zdroji
+       (zvýraznění přes select v text bufferu),
+     - run-example.sh: očištěný ukázkový zdroj (bez #include řádků).
+
+   Build: make (translate-cmm.sh vygeneruje parser a produkt; potřebuje
+   fltk-devel — fltk-config). */
 
 #include <FL/Fl.H>
 #include <FL/Fl_Double_Window.H>
 #include <FL/Fl_Menu_Bar.H>
-#include <FL/Fl_Menu_Item.H>
-#include <FL/Fl_Text_Buffer.H>
-#include <FL/Fl_Text_Editor.H>
-#include <FL/Fl_Input.H>
-#include <FL/Fl_Button.H>
-#include <FL/Fl_Return_Button.H>
-#include <FL/Fl_File_Chooser.H>
-#include <FL/fl_ask.H>
-#include <FL/Fl_Box.H>
-#include <FL/Fl_Pack.H>
 #include <FL/Fl_Tabs.H>
+#include <FL/Fl_Group.H>
+#include <FL/Fl_Tile.H>
 #include <FL/Fl_Tree.H>
 #include <FL/Fl_Table.H>
-#include <cerrno>
+#include <FL/Fl_Text_Buffer.H>
+#include <FL/Fl_Text_Editor.H>
+#include <FL/Fl_File_Chooser.H>
+#include <FL/fl_ask.H>
+#include <FL/fl_draw.H>
+
+#include <unistd.h>
+#include <cstring>
+#include <cstdio>
+#include <fstream>
+#include <sstream>
+#include <string>
+#include <vector>
+#include <map>
+
+#include "parser_lexer.h"   // TreeIfc, PropertyIfc, ParserLexer (EnvInput)
+#include "cmm_parser.h"     // Parser + tridy Cmm*
+#include "cmm_product.h"    // Product (TextOutput)
+#include "inf.h"            // error_jump: chyby bez vyjimek (setjmp/longjmp)
 
 /* ---------------------------------------------------------------------- */
 
-#if 0
-#include <FL/Fl.H>
-#include <FL/Fl_Window.H>
-#include <FL/Fl_Box.H>
-
-int main(int argc, char **argv) 
-{
-  Fl_Window * window = new Fl_Window (340,180);
-  Fl_Box * box = new Fl_Box (20,40,300,100,"Hello, World!");
-  box->box (FL_UP_BOX);
-  box->labelfont (FL_BOLD+FL_ITALIC);
-  box->labelsize (36);
-  box->labeltype (FL_SHADOW_LABEL);
-  window->end ();
-  window->show (argc, argv);
-  return Fl::run ();
-}
-#endif
-
-/* ---------------------------------------------------------------------- */
-
-#if 1
-
-
-int main(int argc, char** argv) {
-
-    Fl_Window *window = new Fl_Window (800, 600, "FLTK Example: Tree, Tabs, and Table");
-
-    Fl_Pack * container = new Fl_Pack (0, 0, 800, 600);
-    container->type (Fl_Pack::HORIZONTAL);
-
-    Fl_Group * tree_group = new Fl_Group (0, 0, 200, 600);
-    tree_group->box (FL_BORDER_BOX);
-    Fl_Tree *tree = new Fl_Tree (0, 0, 200, 600);
-    Fl_Tree_Item * item1 = tree->add ("Item 1");
-    tree->add ("Item 2");
-    tree->add ("Item 3");
-    tree->end ();
-    tree_group->end ();
-
-    Fl_Group * tabs_group = new Fl_Group (0, 0, 400, 600);
-    tabs_group->box (FL_BORDER_BOX);
-    Fl_Tabs *tabs = new Fl_Tabs (0, 0, 400, 600);
-
-    Fl_Group *tab1 = new Fl_Group (0, 24, 400, 600, "Tab 1");
-        tab1->box (FL_BORDER_BOX);
-        Fl_Text_Buffer * textbuf  = new Fl_Text_Buffer;
-        Fl_Text_Editor * editor = new Fl_Text_Editor (0, 24, 400, 600);
-        editor->buffer (textbuf);
-    tab1->end();
-
-    Fl_Group *tab2 = new Fl_Group (0, 24, 400, 600, "Tab 2");
-        Fl_Box *box2 = new Fl_Box (0, 24, 340, 200, "Content of Tab 2");
-        box2->box (FL_FLAT_BOX);
-        box2->labelsize (16);
-        box2->align (FL_ALIGN_CENTER);
-    tab2->end();
-
-
-    tabs->end();
-    tabs_group->end ();
-
-    Fl_Group * prop = new Fl_Group (0, 0, 200, 600);
-    prop->box (FL_BORDER_BOX);
-       new Fl_Input (32, 24, 100, 24, "Aee");
-       new Fl_Input (32, 48, 100, 24, "Bee");
-       new Fl_Input (32, 72, 100, 24, "Cee");
-    prop->end ();
-
-    container->end();
-    container->resizable (tabs_group);
-
-    window->resizable (tabs_group);
-
-    window->end();
-    window->show();
-
-    return Fl::run();
+static std::string project_root () {
+   // binarka je v <root>/lang/cpp/fltk-view: 4x dirname od souboru
+   char buf [4096];
+   ssize_t len = readlink ("/proc/self/exe", buf, sizeof (buf) - 1);
+   if (len <= 0)
+      return ".";
+   buf [len] = '\0';
+   std::string path = buf;
+   for (int i = 0 ; i < 4 ; i++) {
+      size_t pos = path.find_last_of ('/');
+      if (pos == std::string::npos)
+         return ".";
+      path = path.substr (0, pos);
+   }
+   return path;
 }
 
-#endif
+static std::string base_name (const std::string & path) {
+   size_t pos = path.find_last_of ('/');
+   return pos == std::string::npos ? path : path.substr (pos + 1);
+}
 
 /* ---------------------------------------------------------------------- */
+/* tabulka properties (Fl_Table: dva sloupce jmeno/hodnota)                */
 
-#if 0
-class EditorWindow : public Fl_Double_Window
-{
-  public:
-    EditorWindow (int w, int h, const char* t = 0) :  Fl_Double_Window (w, h, t) { }
-    ~EditorWindow () { }
+class PropertyTable : public Fl_Table {
+   std::vector<std::string> names;
+   std::vector<std::string> values;
+public:
+   PropertyTable (int x, int y, int w, int h) : Fl_Table (x, y, w, h) {
+      col_header (true);
+      row_header (false);
+      col_resize (true);
+      row_resize (false);
+      cols (2);
+      col_width (0, 130);
+      col_width (1, 240);
+      row_height_all (16);
+      when (FL_WHEN_NEVER);
+      end ();
+   }
 
-    Fl_Window          * replace_dlg;
-    Fl_Input           * replace_find;
-    Fl_Input           * replace_with;
-    Fl_Button          * replace_all;
-    Fl_Return_Button   * replace_next;
-    Fl_Button          * replace_cancel;
+   void clear_rows () {
+      names.clear ();
+      values.clear ();
+      rows (0);
+      redraw ();
+   }
 
-    Fl_Pack            * hsplitter;
-    Fl_Tree            * tree;
-    Fl_Tabs            * tabs;
-    Fl_Table           * prop;
+   void add_row (const std::string & name, const std::string & value) {
+      names.push_back (name);
+      values.push_back (value);
+      rows ((int) names.size ());
+      redraw ();
+   }
 
-    Fl_Text_Editor     * editor;
-    char               search[256];
-};
-
-int            changed = 0;
-int            loading = 0;
-char           filename[256] = "";
-char           title[256] = "";
-
-Fl_Text_Buffer *textbuf;
-
-#if 0
-
-Fl_Text_Buffer *stylebuf;
-
-struct Style_Table_Entry {
-  Fl_Color color;
-  Fl_Font  font;
-  int      size;
-  unsigned attr;
-};
-
-
-Fl_Text_Display::Style_Table_Entry styletable[] = {     // Style table
-  { FL_BLACK,      FL_COURIER,        FL_NORMAL_SIZE }, // A - Plain
-  { FL_DARK_GREEN, FL_COURIER_ITALIC, FL_NORMAL_SIZE }, // B - Line comments
-  { FL_DARK_GREEN, FL_COURIER_ITALIC, FL_NORMAL_SIZE }, // C - Block comments
-  { FL_BLUE,       FL_COURIER,        FL_NORMAL_SIZE }, // D - Strings
-  { FL_DARK_RED,   FL_COURIER,        FL_NORMAL_SIZE }, // E - Directives
-  { FL_DARK_RED,   FL_COURIER_BOLD,   FL_NORMAL_SIZE }, // F - Types
-  { FL_BLUE,       FL_COURIER_BOLD,   FL_NORMAL_SIZE }  // G - Keywords
-};
-
-//
-// 'style_parse()' - Parse text and produce style data.
-//
-
-void
-style_parse(const char *text,
-            char       *style,
-            int        length) {
-  char             current;
-  int             col;
-  int             last;
-  char             buf[255],
-             *bufptr;
-  const char *temp;
-
-  for (current = *style, col = 0, last = 0; length > 0; length --, text ++) {
-    if (current == 'A') {
-      // Check for directives, comments, strings, and keywords...
-      if (col == 0 && *text == '#') {
-        // Set style to directive
-        current = 'E';
-      } else if (strncmp(text, "//", 2) == 0) {
-        current = 'B';
-      } else if (strncmp(text, "/*", 2) == 0) {
-        current = 'C';
-      } else if (strncmp(text, "\\\"", 2) == 0) {
-        // Quoted quote...
-        *style++ = current;
-        *style++ = current;
-        text ++;
-        length --;
-        col += 2;
-        continue;
-      } else if (*text == '\"') {
-        current = 'D';
-      } else if (!last && islower(*text)) {
-        // Might be a keyword...
-        for (temp = text, bufptr = buf;
-             islower(*temp) && bufptr < (buf + sizeof(buf) - 1);
-             *bufptr++ = *temp++);
-
-        if (!islower(*temp)) {
-          *bufptr = '\0';
-
-          bufptr = buf;
-
-          if (bsearch(&bufptr, code_types,
-                      sizeof(code_types) / sizeof(code_types[0]),
-                      sizeof(code_types[0]), compare_keywords)) {
-            while (text < temp) {
-              *style++ = 'F';
-              text ++;
-              length --;
-              col ++;
-            }
-
-            text --;
-            length ++;
-            last = 1;
-            continue;
-          } else if (bsearch(&bufptr, code_keywords,
-                             sizeof(code_keywords) / sizeof(code_keywords[0]),
-                             sizeof(code_keywords[0]), compare_keywords)) {
-            while (text < temp) {
-              *style++ = 'G';
-              text ++;
-              length --;
-              col ++;
-            }
-
-            text --;
-            length ++;
-            last = 1;
-            continue;
-          }
-        }
+   void draw_cell (TableContext ctx, int r, int c, int x, int y, int w, int h) {
+      switch (ctx) {
+         case CONTEXT_STARTPAGE:
+            fl_font (FL_HELVETICA, 12);
+            break;
+         case CONTEXT_COL_HEADER:
+            fl_push_clip (x, y, w, h);
+            fl_draw_box (FL_THIN_UP_BOX, x, y, w, h, col_header_color ());
+            fl_color (FL_BLACK);
+            fl_draw (c == 0 ? "Property" : "Value", x + 4, y, w, h,
+                     FL_ALIGN_LEFT);
+            fl_pop_clip ();
+            break;
+         case CONTEXT_CELL:
+            fl_push_clip (x, y, w, h);
+            fl_color (FL_WHITE);
+            fl_rectf (x, y, w, h);
+            fl_color (FL_BLACK);
+            fl_draw ((c == 0 ? names : values) [r].c_str (), x + 4, y, w, h,
+                     FL_ALIGN_LEFT);
+            fl_pop_clip ();
+            break;
+         default:
+            break;
       }
-    } else if (current == 'C' && strncmp(text, "*/", 2) == 0) {
-      // Close a C comment...
-      *style++ = current;
-      *style++ = current;
-      text ++;
-      length --;
-      current = 'A';
-      col += 2;
-      continue;
-    } else if (current == 'D') {
-      // Continuing in string...
-      if (strncmp(text, "\\\"", 2) == 0) {
-        // Quoted end quote...
-        *style++ = current;
-        *style++ = current;
-        text ++;
-        length --;
-        col += 2;
-        continue;
-      } else if (*text == '\"') {
-        // End quote...
-        *style++ = current;
-        col ++;
-        current = 'A';
-        continue;
-      }
-    }
-
-    // Copy style info...
-    if (current == 'A' && (*text == '{' || *text == '}')) *style++ = 'G';
-    else *style++ = current;
-    col ++;
-
-    last = isalnum(*text) || *text == '.';
-
-    if (*text == '\n') {
-      // Reset column and possibly reset the style
-      col = 0;
-      if (current == 'B' || current == 'E') current = 'A';
-    }
-  }
-}
-
-//
-// 'style_update()' - Update the style buffer...
-//
-
-void
-style_update(int        pos,          // I - Position of update
-             int        nInserted,    // I - Number of inserted chars
-             int        nDeleted,     // I - Number of deleted chars
-             int        nRestyled,    // I - Number of restyled chars
-             const char *deletedText, // I - Text that was deleted
-             void       *cbArg) {     // I - Callback data
-  int  start,                         // Start of text
-       end;                           // End of text
-  char last,                          // Last style on line
-       *style,                        // Style data
-       *text;                         // Text data
-
-
-  // If this is just a selection change, just unselect the style buffer...
-  if (nInserted == 0 && nDeleted == 0) {
-    stylebuf->unselect();
-    return;
-  }
-
-  // Track changes in the text buffer...
-  if (nInserted > 0) {
-    // Insert characters into the style buffer...
-    style = new char[nInserted + 1];
-    memset(style, 'A', nInserted);
-    style[nInserted] = '\0';
-
-    stylebuf->replace(pos, pos + nDeleted, style);
-    delete[] style;
-  } else {
-    // Just delete characters in the style buffer...
-    stylebuf->remove(pos, pos + nDeleted);
-  }
-
-  // Select the area that was just updated to avoid unnecessary
-  // callbacks...
-  stylebuf->select(pos, pos + nInserted - nDeleted);
-
-  // Re-parse the changed region; we do this by parsing from the
-  // beginning of the line of the changed region to the end of
-  // the line of the changed region...  Then we check the last
-  // style character and keep updating if we have a multi-line
-  // comment character...
-  start = textbuf->line_start(pos);
-  end   = textbuf->line_end(pos + nInserted - nDeleted);
-  text  = textbuf->text_range(start, end);
-  style = stylebuf->text_range(start, end);
-  last  = style[end - start - 1];
-
-  style_parse(text, style, end - start);
-
-  stylebuf->replace(start, end, style);
-  ((Fl_Text_Editor *)cbArg)->redisplay_range(start, end);
-
-  if (last != style[end - start - 1]) {
-    // The last character on the line changed styles, so reparse the
-    // remainder of the buffer...
-    free(text);
-    free(style);
-
-    end   = textbuf->length();
-    text  = textbuf->text_range(start, end);
-    style = stylebuf->text_range(start, end);
-
-    style_parse(text, style, end - start);
-
-    stylebuf->replace(start, end, style);
-    ((Fl_Text_Editor *)cbArg)->redisplay_range(start, end);
-  }
-
-  free(text);
-  free(style);
-}
-
-#endif
-
-void find2_cb(Fl_Widget* w, void* v);
-void save_cb(void);
-void saveas_cb(void);
-
-int check_save(void)
-{
-  if (!changed) return 1;
-
-  int r = fl_choice("The current file has not been saved.\n"
-                    "Would you like to save it now?",
-                    "Cancel", "Save", "Discard");
-
-  if (r == 1) {
-    save_cb(); // Save the file...
-    return !changed;
-  }
-
-  return (r == 2) ? 1 : 0;
-}
-
-void load_file(char *newfile, int ipos)
-{
-  loading = 1;
-  int insert = (ipos != -1);
-  changed = insert;
-  if (!insert) strcpy(filename, "");
-  int r;
-  if (!insert) r = textbuf->loadfile(newfile);
-  else r = textbuf->insertfile(newfile, ipos);
-  if (r)
-    fl_alert("Error reading from file \'%s\':\n%s.", newfile, strerror(errno));
-  else
-    if (!insert) strcpy(filename, newfile);
-  loading = 0;
-  textbuf->call_modify_callbacks();
-}
-
-void save_file(char *newfile)
-{
-  if (textbuf->savefile(newfile))
-    fl_alert("Error writing to file \'%s\':\n%s.", newfile, strerror(errno));
-  else
-    strcpy(filename, newfile);
-  changed = 0;
-  textbuf->call_modify_callbacks();
-}
-
-void set_title(Fl_Window* w)
-{
-  if (filename[0] == '\0')
-  {
-      strcpy(title, "Untitled");
-  }
-  else
-  {
-    char *slash;
-    slash = strrchr(filename, '/');
-#ifdef WIN32
-    if (slash == NULL) slash = strrchr(filename, '\\');
-#endif
-    if (slash != NULL) strcpy(title, slash + 1);
-    else strcpy(title, filename);
-  }
-
-  if (changed) strcat(title, " (modified)");
-
-  w->label(title);
-}
-
-void changed_cb(int, int nInserted, int nDeleted,int, const char*, void* v)
-{
-  if ((nInserted || nDeleted) && !loading) changed = 1;
-  EditorWindow *w = (EditorWindow *)v;
-  set_title(w);
-  if (loading) w->editor->show_insert_position();
-}
-
-void copy_cb(Fl_Widget*, void* v)
-{
-  EditorWindow* e = (EditorWindow*)v;
-  Fl_Text_Editor::kf_copy(0, e->editor);
-}
-
-void cut_cb(Fl_Widget*, void* v)
-{
-  EditorWindow* e = (EditorWindow*)v;
-  Fl_Text_Editor::kf_cut(0, e->editor);
-}
-
-void delete_cb(Fl_Widget*, void* v)
-{
-  textbuf->remove_selection();
-}
-
-void find_cb(Fl_Widget* w, void* v)
-{
-  EditorWindow* e = (EditorWindow*)v;
-  const char *val;
-
-  val = fl_input("Search String:", e->search);
-  if (val != NULL) {
-    // User entered a string - go find it!
-    strcpy(e->search, val);
-    find2_cb(w, v);
-  }
-}
-
-void find2_cb(Fl_Widget* w, void* v)
-{
-  EditorWindow* e = (EditorWindow*)v;
-  if (e->search[0] == '\0') {
-    // Search string is blank; get a new one...
-    find_cb(w, v);
-    return;
-  }
-
-  int pos = e->editor->insert_position();
-  int found = textbuf->search_forward(pos, e->search, &pos);
-  if (found) {
-    // Found a match; select and update the position...
-    textbuf->select(pos, pos+strlen(e->search));
-    e->editor->insert_position(pos+strlen(e->search));
-    e->editor->show_insert_position();
-  }
-  else fl_alert("No occurrences of \'%s\' found!", e->search);
-}
-
-void new_cb(Fl_Widget*, void*)
-{
-  if (!check_save()) return;
-
-  filename[0] = '\0';
-  textbuf->select(0, textbuf->length());
-  textbuf->remove_selection();
-  changed = 0;
-  textbuf->call_modify_callbacks();
-}
-
-void open_cb(Fl_Widget*, void*)
-{
-  if (!check_save()) return;
-
-  char *newfile = fl_file_chooser("Open File?", "*", filename);
-  if (newfile != NULL) load_file(newfile, -1);
-}
-
-void paste_cb(Fl_Widget*, void* v)
-{
-  EditorWindow* e = (EditorWindow*)v;
-  Fl_Text_Editor::kf_paste(0, e->editor);
-}
-
-void quit_cb(Fl_Widget*, void*)
-{
-  if (changed && !check_save())
-    return;
-
-  exit(0);
-}
-void replace_cb(Fl_Widget*, void* v)
-{
-  EditorWindow* e = (EditorWindow*)v;
-  e->replace_dlg->show();
-}
-
-void replace2_cb(Fl_Widget*, void* v)
-{
-  EditorWindow* e = (EditorWindow*)v;
-  const char *find = e->replace_find->value();
-  const char *replace = e->replace_with->value();
-
-  if (find[0] == '\0') {
-    // Search string is blank; get a new one...
-    e->replace_dlg->show();
-    return;
-  }
-
-  e->replace_dlg->hide();
-
-  int pos = e->editor->insert_position();
-  int found = textbuf->search_forward(pos, find, &pos);
-
-  if (found) {
-    // Found a match; update the position and replace text...
-    textbuf->select(pos, pos+strlen(find));
-    textbuf->remove_selection();
-    textbuf->insert(pos, replace);
-    textbuf->select(pos, pos+strlen(replace));
-    e->editor->insert_position(pos+strlen(replace));
-    e->editor->show_insert_position();
-  }
-  else fl_alert("No occurrences of \'%s\' found!", find);
-}
-
-void replall_cb(Fl_Widget*, void* v)
-{
-  EditorWindow* e = (EditorWindow*)v;
-  const char *find = e->replace_find->value();
-  const char *replace = e->replace_with->value();
-
-  find = e->replace_find->value();
-  if (find[0] == '\0') {
-    // Search string is blank; get a new one...
-    e->replace_dlg->show();
-    return;
-  }
-
-  e->replace_dlg->hide();
-
-  e->editor->insert_position(0);
-  int times = 0;
-
-  // Loop through the whole string
-  for (int found = 1; found;) {
-    int pos = e->editor->insert_position();
-    found = textbuf->search_forward(pos, find, &pos);
-
-    if (found) {
-      // Found a match; update the position and replace text...
-      textbuf->select(pos, pos+strlen(find));
-      textbuf->remove_selection();
-      textbuf->insert(pos, replace);
-      e->editor->insert_position(pos+strlen(replace));
-      e->editor->show_insert_position();
-      times++;
-    }
-  }
-
-  if (times) fl_message("Replaced %d occurrences.", times);
-  else fl_alert("No occurrences of \'%s\' found!", find);
-}
-
-void replcan_cb(Fl_Widget*, void* v)
-{
-  EditorWindow* e = (EditorWindow*)v;
-  e->replace_dlg->hide();
-}
-
-void save_cb(void)
-{
-  if (filename[0] == '\0')
-  {
-    // No filename - get one!
-    saveas_cb();
-    return;
-  }
-  else save_file(filename);
-}
-
-void saveas_cb(void)
-{
-  char *newfile;
-  newfile = fl_file_chooser("Save File As?", "*", filename);
-  if (newfile != NULL) save_file (newfile);
-}
-
-Fl_Menu_Item menuitems[] = {
-  { "&File",              0, 0, 0, FL_SUBMENU },
-    { "&New File",        0, (Fl_Callback *) new_cb },
-    { "&Open File...",    FL_COMMAND + 'o', (Fl_Callback *)open_cb },
-    // { "&Insert File...",  FL_COMMAND + 'i', (Fl_Callback *)insert_cb, 0, FL_MENU_DIVIDER },
-    { "&Save File",       FL_COMMAND + 's', (Fl_Callback *)save_cb },
-    { "Save File &As...", FL_COMMAND + FL_SHIFT + 's', (Fl_Callback *)saveas_cb, 0, FL_MENU_DIVIDER },
-    // { "New &View", FL_ALT + 'v', (Fl_Callback *)view_cb, 0 },
-    // { "&Close View", FL_COMMAND + 'w', (Fl_Callback *)close_cb, 0, FL_MENU_DIVIDER },
-    { "E&xit", FL_COMMAND + 'q', (Fl_Callback *)quit_cb, 0 },
-    { 0 },
-
-  { "&Edit", 0, 0, 0, FL_SUBMENU },
-    // { "&Undo",       FL_COMMAND + 'z', (Fl_Callback *)undo_cb, 0, FL_MENU_DIVIDER },
-    { "Cu&t",        FL_COMMAND + 'x', (Fl_Callback *)cut_cb },
-    { "&Copy",       FL_COMMAND + 'c', (Fl_Callback *)copy_cb },
-    { "&Paste",      FL_COMMAND + 'v', (Fl_Callback *)paste_cb },
-    { "&Delete",     0, (Fl_Callback *)delete_cb },
-    { 0 },
-
-  { "&Search", 0, 0, 0, FL_SUBMENU },
-    { "&Find...",       FL_COMMAND + 'f', (Fl_Callback *)find_cb },
-    { "F&ind Again",    FL_COMMAND + 'g', find2_cb },
-    { "&Replace...",    FL_COMMAND + 'r', replace_cb },
-    { "Re&place Again", FL_COMMAND + 't', replace2_cb },
-    { 0 },
-
-  { 0 }
+   }
 };
 
-Fl_Window * new_view ()
-{
-    EditorWindow * w = new EditorWindow (640, 480);
-    Fl_Menu_Bar * m = new Fl_Menu_Bar (0, 0, 640, 30);
-    m->copy (menuitems);
+/* sbirac PropertyIfc: plni tabulku z generovanych properties () metod */
+class PropertyFiller : public PropertyIfc {
+   PropertyTable * table;
+public:
+   PropertyFiller (PropertyTable * t) : table (t) { }
 
-    w->editor = new Fl_Text_Editor (0, 30, 640, 370);
-    w->editor->buffer (textbuf);
+   void add_int (string name, int value) override {
+      table->add_row (name, std::to_string (value));
+   }
+   void add_long_long (string name, long long value) override {
+      table->add_row (name, std::to_string (value));
+   }
+   void add_unsigned_short (string name, unsigned short value) override {
+      table->add_row (name, std::to_string (value));
+   }
+   void add_unsigned_char (string name, unsigned char value) override {
+      table->add_row (name, std::to_string (value));
+   }
+   void add_bool (string name, bool value) override {
+      table->add_row (name, value ? "true" : "false");
+   }
+   void add_string (string name, string value) override {
+      table->add_row (name, value);
+   }
+   void add_pointer (string name, CmmBasic * value) override {
+      table->add_row (name, value != nullptr ? value->type_name () : "null");
+   }
+   void add_unknown (string name) override {
+      table->add_row (name, "?");
+   }
+};
 
-    textbuf->add_modify_callback (changed_cb, w);
-    textbuf->call_modify_callbacks ();
+/* ---------------------------------------------------------------------- */
+/* sbirac TreeIfc: stavi Fl_Tree z generovanych subitems () metod          */
 
-    w->editor->textfont (FL_COURIER);
+class TreeFiller : public TreeIfc {
+   Fl_Tree * tree;
+   std::string prefix;                     // cesta rodice ve Fl_Tree
+   std::vector<CmmBasic *> * nodes;
+   int depth;
+public:
+   TreeFiller (Fl_Tree * t, const std::string & p,
+               std::vector<CmmBasic *> * n, int d)
+      : tree (t), prefix (p), nodes (n), depth (d) { }
 
-    #if 0
-    w->editor->highlight_data(stylebuf, styletable,
-                          sizeof(styletable) / sizeof(styletable[0]),
-                          'A', style_unfinished_cb, 0);
+   void add (string name, CmmBasic * value) override {
+      if (value == nullptr || depth > 12)
+         return;   // pojistka proti zacykleni
+      std::string label = name + ": " + value->type_name ();
+      std::string path = prefix + "/" + label;
+      Fl_Tree_Item * item = tree->add (path.c_str ());
+      nodes->push_back (value);
+      if (item != nullptr)
+         item->user_data ((void *) (intptr_t) (nodes->size () - 1));
+      TreeFiller filler (tree, path, nodes, depth + 1);
+      value->subitems (&filler);
+   }
+};
 
-    textbuf->add_modify_callback(style_update, w->editor);
-    #endif
+/* ---------------------------------------------------------------------- */
 
-    Fl_Window *replace_dlg = new Fl_Window (300, 105, "Replace");
-    Fl_Input *replace_find = new Fl_Input (70, 10, 200, 25, "Find:");
-    Fl_Input *replace_with = new Fl_Input (70, 40, 200, 25, "Replace:");
-    Fl_Button *replace_all = new Fl_Button (10, 70, 90, 25, "Replace All");
-    Fl_Button *replace_next = new Fl_Button (105, 70, 120, 25, "Replace Next");
-    Fl_Button *replace_cancel = new Fl_Button (230, 70, 60, 25, "Cancel");
+class FltkView : public Fl_Double_Window {
+   Fl_Menu_Bar * menu = nullptr;
+   Fl_Tree * class_tree = nullptr;
+   Fl_Tree * ast_tree = nullptr;
+   Fl_Tabs * src_tabs = nullptr;
+   PropertyTable * prop_table = nullptr;
+   Fl_Text_Editor * output_editor = nullptr;
 
-    w->end ();
-    return w;
+   std::map<std::string, Fl_Text_Editor *> open_files;   // cesta -> editor
+   std::vector<CmmBasic *> ast_nodes;                    // uzel -> index
+   std::vector<CmmBasic *> class_nodes;
+   std::string class_path_prefix;                        // prave stavenea vetev
+   Fl_Text_Editor * parse_editor = nullptr;              // parsovany zdroj
+   std::string parse_path;
+
+   void build_trees (int x, int y, int w, int h) {
+      Fl_Tabs * tabs = new Fl_Tabs (x, y, w, h);
+      tabs->resizable (tabs);
+
+      Fl_Group * class_page = new Fl_Group (x, y + 25, w, h - 25, "Classes");
+      class_tree = new Fl_Tree (x + 2, y + 27, w - 4, h - 31);
+      class_tree->callback (tree_cb, (void *) this);
+      class_tree->item_labelfont (FL_COURIER);
+      class_tree->showroot (false);   // bez nadbytecneho korene ROOT
+      class_page->resizable (class_tree);
+      class_page->end ();
+
+      Fl_Group * ast_page = new Fl_Group (x, y + 25, w, h - 25, "AST");
+      ast_tree = new Fl_Tree (x + 2, y + 27, w - 4, h - 31);
+      ast_tree->callback (tree_cb, (void *) this);
+      ast_tree->item_labelfont (FL_COURIER);
+      ast_tree->showroot (false);
+      ast_page->resizable (ast_tree);
+      ast_page->end ();
+
+      tabs->end ();
+   }
+
+public:
+   FltkView (int w, int h) : Fl_Double_Window (w, h, "FLTK View (cmm)") {
+      begin ();
+
+      menu = new Fl_Menu_Bar (0, 0, w, 25);
+      menu->add ("&File/&Open .cc", 0, cb_open, (void *) this);
+      menu->add ("&File/&Parse C--", FL_CTRL + 'p', cb_parse, (void *) this);
+      menu->add ("&File/&Quit", FL_CTRL + 'q', cb_quit, (void *) this);
+
+      Fl_Tile * tile = new Fl_Tile (0, 25, w, h - 25);
+      tile->begin ();
+
+      build_trees (0, 25, 300, h - 25);
+
+      Fl_Tile * right = new Fl_Tile (300, 25, w - 300, h - 25);
+      right->begin ();
+
+      int middle = w - 300 - 400;
+      src_tabs = new Fl_Tabs (300, 25, middle, h - 25);
+      src_tabs->resizable (src_tabs);
+      /* Parser output jako stranka zdrojovych zalozek */
+      Fl_Group * out_page = new Fl_Group (src_tabs->x (), src_tabs->y () + 25,
+                                          src_tabs->w (), src_tabs->h () - 25,
+                                          "Parser output");
+      output_editor = new Fl_Text_Editor (src_tabs->x () + 2,
+          src_tabs->y () + 27, src_tabs->w () - 4, src_tabs->h () - 31);
+      output_editor->buffer (new Fl_Text_Buffer ());
+      output_editor->textfont (FL_COURIER);
+      output_editor->wrap_mode (Fl_Text_Display::WRAP_NONE, 0);
+      out_page->resizable (output_editor);
+      out_page->end ();
+      src_tabs->add (out_page);
+      src_tabs->end ();
+
+      prop_table = new PropertyTable (300 + middle, 25, 400, h - 25);
+
+      right->end ();
+      tile->end ();
+
+      resizable (tile);
+      end ();
+   }
+
+   /* ---------------------------------------------------------------- */
+   /* otevreni souboru (slovník otevrenych souboru)                     */
+
+   Fl_Text_Editor * open_path (const std::string & file_name) {
+      std::string path = file_name;
+      if (! path.empty () && path [0] != '/')
+         path = project_root () + "/" + path;
+
+      auto found = open_files.find (path);
+      if (found != open_files.end ()) {
+         src_tabs->value ((Fl_Group *) found->second->parent ());
+         return found->second;   // jiz otevreno: prepnout na zalozku
+      }
+
+      std::ifstream input (path);
+      if (! input) {
+         fl_alert ("Cannot open file:\n%s", path.c_str ());
+         return nullptr;
+      }
+      std::ostringstream text;
+      text << input.rdbuf ();
+
+      int sw = src_tabs->w (), sh = src_tabs->h ();
+
+      Fl_Group * page = new Fl_Group (src_tabs->x (), src_tabs->y () + 25,
+                                      sw, sh - 25);
+      page->copy_label (base_name (path).c_str ());   // vlastni kopie labelu
+      auto buffer = new Fl_Text_Buffer ();
+      buffer->text (text.str ().c_str ());
+      auto editor = new Fl_Text_Editor (src_tabs->x () + 2,
+                                        src_tabs->y () + 27, sw - 4, sh - 31);
+      editor->buffer (buffer);
+      editor->textfont (FL_COURIER);
+      editor->wrap_mode (Fl_Text_Display::WRAP_NONE, 0);
+      page->resizable (editor);
+      page->end ();
+      src_tabs->add (page);
+      src_tabs->value (page);
+
+      open_files [path] = editor;
+      editor->user_data ((void *) new std::string (path));
+      return editor;
+   }
+
+   Fl_Text_Editor * current_editor () {
+      auto page = (Fl_Group *) src_tabs->value ();
+      for (int i = 0 ; i < page->children () ; i++) {
+         auto editor = dynamic_cast<Fl_Text_Editor *> (page->child (i));
+         if (editor != nullptr)
+            return editor;
+      }
+      return nullptr;
+   }
+
+   std::string current_path (Fl_Text_Editor * editor) {
+      auto data = (std::string *) editor->user_data ();
+      return data != nullptr ? *data : std::string ();
+   }
+
+   /* ---------------------------------------------------------------- */
+   /* Parse C--                                                        */
+
+   void on_parse () {
+      auto editor = current_editor ();
+      if (editor == nullptr)
+         return;
+      parse_editor = editor;
+      parse_path = current_path (editor);
+
+      /* stromy z C++ AST (generovane subitems ()/type_name ()). Chyby
+         parseru/lexeru bez vyjimek: setjmp v tomto ramci, longjmp
+         z raise_error (jinak by runtime zavolal exit (1)). */
+      CmmStatSect * tree = nullptr;
+      std::string parse_error;
+      error_jump_ready = true;
+      if (setjmp (error_jump) == 0) {
+         Parser p;
+         p.open (parse_path.c_str ());
+         p.nextToken ();
+         tree = p.parse_declaration_list ();
+      } else {
+         /* last_error_* obsahuje popis; zprava uz byla vypsana */
+         parse_error = "parse error: " + last_error_msg + " (" +
+                       last_error_file_name + ":" +
+                       std::to_string (last_error_line) + ":" +
+                       std::to_string (last_error_column) + ")";
+      }
+      error_jump_ready = false;
+      if (! parse_error.empty ())
+         output_editor->buffer ()->append (parse_error.c_str ());
+      class_tree->clear ();
+      ast_tree->clear ();
+      ast_nodes.clear ();
+      class_nodes.clear ();
+      if (tree != nullptr) {
+         std::string root = "root: " + std::string (tree->type_name ());
+         Fl_Tree_Item * item = ast_tree->add (root.c_str ());
+         ast_nodes.push_back (tree);
+         if (item != nullptr)
+            item->user_data ((void *) (intptr_t) (ast_nodes.size () - 1));
+         TreeFiller filler (ast_tree, root, &ast_nodes, 1);
+         tree->subitems (&filler);
+         ast_tree->redraw ();
+         class_path_prefix = "";
+         walk_classes (tree, nullptr, 0);
+         class_tree->redraw ();
+         fill_properties (tree);   // properties korene
+      }
+
+      /* Parser output: produkt s reálnymi predikaty (python) */
+      std::string cmd = "python3 '" + project_root () +
+         "/lang/vala/view/product.py' '" + parse_path + "' 2>&1";
+      FILE * pipe = popen (cmd.c_str (), "r");
+      std::ostringstream out;
+      if (pipe != nullptr) {
+         char buf [4096];
+         size_t len;
+         while ((len = fread (buf, 1, sizeof (buf), pipe)) > 0)
+            out.write (buf, (std::streamsize) len);
+         pclose (pipe);
+      }
+      output_editor->buffer ()->text (out.str ().c_str ());
+      src_tabs->value ((Fl_Group *) output_editor->parent ());
+   }
+
+   /* strom trid: CmmClassDecl, jeho polozky a metody */
+   void walk_classes (CmmBasic * node, Fl_Tree_Item * parent, int depth) {
+      if (node == nullptr || depth > 12)
+         return;
+      if (dynamic_cast<CmmClassDecl *> (node) != nullptr) {
+         auto cls = (CmmClassDecl *) node;
+         std::string name = "?";
+         auto simple = dynamic_cast<CmmSimpleName *> (cls->simp_name);
+         if (simple != nullptr)
+            name = simple->id;
+         Fl_Tree_Item * item = add_class_item (parent, "class " + name, node);
+         if (cls->members != nullptr) {
+            size_t count = cls->members->items.size ();
+            for (size_t i = 0 ; i < count ; i++)
+               class_item (item, cls->members->items [i], depth + 1);
+         }
+         return;   // clenove prochazeni vyse
+      }
+      /* obecny uzel: deti pres generovane subitems () */
+      SubWalker walker (this, parent, depth);
+      node->subitems (&walker);
+   }
+
+   class SubWalker : public TreeIfc {
+      FltkView * view;
+      Fl_Tree_Item * parent;
+      int depth;
+   public:
+      SubWalker (FltkView * v, Fl_Tree_Item * p, int d)
+         : view (v), parent (p), depth (d) { }
+      void add (string name, CmmBasic * value) override {
+         if (value != nullptr)
+            view->walk_classes (value, parent, depth + 1);
+      }
+   };
+
+   /* polozky stromu trid: Fl_Tree::add pracu s cestami od korene, takze
+      vetsi se pridavaji pres prefix prave stavene vetve */
+   Fl_Tree_Item * add_class_item (Fl_Tree_Item * parent, const std::string & label,
+                                  CmmBasic * node) {
+      std::string path = class_path_prefix + "/" + label;
+      Fl_Tree_Item * item = class_tree->add (path.c_str ());
+      class_nodes.push_back (node);
+      if (item != nullptr)
+         item->user_data ((void *) (intptr_t) (class_nodes.size () - 1));
+      class_path_prefix = path;
+      return item;
+   }
+
+   void class_item (Fl_Tree_Item * parent, CmmStat * stat, int depth) {
+      if (dynamic_cast<CmmClassDecl *> (stat) != nullptr) {
+         walk_classes (stat, parent, depth);   // vnorena trida
+         return;
+      }
+      auto decl = dynamic_cast<CmmSimpleDecl *> (stat);
+      if (decl == nullptr)
+         return;
+      bool is_method = decl->body != nullptr;
+      /* items je Sequence < CmmSimpleItem * > (ne pointer) */
+      for (int i = 0 ; i < decl->items.size () ; i++) {
+         auto item = decl->items.get (i);
+         if (item == nullptr || item->declarator == nullptr)
+            continue;
+         std::string name = declarator_name (item->declarator);
+         if (name.empty ())
+            continue;
+         std::string path = class_path_prefix + "/" +
+            name + (is_method ? " ()" : "");
+         Fl_Tree_Item * branch = class_tree->add (path.c_str ());
+         class_nodes.push_back (stat);
+         if (branch != nullptr)
+            branch->user_data ((void *) (intptr_t) (class_nodes.size () - 1));
+      }
+   }
+
+   std::string declarator_name (CmmDeclarator * d) {
+      if (auto basic = dynamic_cast<CmmBasicDeclarator *> (d)) {
+         auto simple = dynamic_cast<CmmSimpleName *> (basic->qual_name);
+         return simple != nullptr ? simple->id : std::string ();
+      }
+      /* pointer/funkce/pole/nested: pres subitems k vnitrnimu deklaratoru */
+      std::string result;
+      class NameWalker : public TreeIfc {
+         FltkView * view;
+         std::string * result;
+      public:
+         NameWalker (FltkView * v, std::string * r)
+            : view (v), result (r) { }
+         void add (string name, CmmBasic * value) override {
+            if (* result != "" || value == nullptr)
+               return;
+            if (auto inner = dynamic_cast<CmmDeclarator *> (value)) {
+               std::string sub = view->declarator_name (inner);
+               if (! sub.empty ())
+                  * result = sub;
+            }
+         }
+      } walker (this, & result);
+      d->subitems (& walker);
+      return result;
+   }
+
+   void fill_properties (CmmBasic * node) {
+      prop_table->clear_rows ();
+      node->properties (new PropertyFiller (prop_table));
+   }
+
+   /* klik do stromu: properties + skok na radek uzlu ve zdroji
+      (CmmBasic.src_line je jednobazovy; src_file > 0 jsou include
+      soubory - ty se oteviraji, az budou includes podporovany) */
+   static void tree_cb (Fl_Widget * w, void * data) {
+      Fl_Tree * tree = (Fl_Tree *) w;
+      if (tree->callback_reason () != FL_TREE_REASON_SELECTED)
+         return;
+      Fl_Tree_Item * item = tree->callback_item ();
+      if (item == nullptr)
+         return;
+      auto win = (FltkView *) data;
+      intptr_t inx = (intptr_t) item->user_data ();
+      CmmBasic * node = nullptr;
+      if (tree == win->ast_tree && inx >= 0 &&
+          (size_t) inx < win->ast_nodes.size ())
+         node = win->ast_nodes [inx];
+      if (tree == win->class_tree && inx >= 0 &&
+          (size_t) inx < win->class_nodes.size ())
+         node = win->class_nodes [inx];
+      if (node == nullptr)
+         return;
+      win->fill_properties (node);
+      win->jump_to_node (node);
+   }
+
+   void jump_to_node (CmmBasic * node) {
+      if (node->src_file != 0 || node->src_line <= 0)
+         return;
+      if (parse_editor == nullptr)
+         return;
+      auto buffer = parse_editor->buffer ();
+      int pos = buffer->skip_lines (0, node->src_line - 1);
+      int end = buffer->line_end (pos);
+      buffer->select (pos, end);      // zvyrazneni radku
+      parse_editor->insert_position (pos);
+      parse_editor->show_insert_position ();
+      src_tabs->value ((Fl_Group *) parse_editor->parent ());
+   }
+
+   /* ---------------------------------------------------------------- */
+   /* callbacks                                                        */
+
+   static void cb_open (Fl_Widget *, void * data) {
+      auto win = (FltkView *) data;
+      const char * path = fl_file_chooser ("Open a .cc file", "*.cc", "");
+      if (path != nullptr)
+         win->open_path (path);
+   }
+
+   static void cb_parse (Fl_Widget *, void * data) {
+      ((FltkView *) data)->on_parse ();
+   }
+
+   static void cb_quit (Fl_Widget *, void * data) {
+      ((FltkView *) data)->hide ();
+   }
+};
+
+/* ---------------------------------------------------------------------- */
+
+int main (int argc, char * argv []) {
+   bool parse = false;
+   bool no_default = false;
+   bool opened = false;
+   const char * open_file = nullptr;
+
+   for (int i = 1 ; i < argc ; i++) {
+      if (std::strcmp (argv [i], "--parse") == 0)
+         parse = true;
+      else if (std::strcmp (argv [i], "--no-default") == 0)
+         no_default = true;
+      else {
+         open_file = argv [i];
+         opened = true;
+      }
+   }
+
+   FltkView win (1400, 900);
+   win.show ();   // argumenty parujeme sami (FLTK by --no-default ukoncil)
+
+   /* vychozi priklad, neni-li potacen (--no-default) */
+   if (! opened && ! no_default)
+      win.open_path ("tests/examples/btree.cc");
+   if (open_file != nullptr)
+      win.open_path (open_file);
+   if (parse)
+      win.on_parse ();   // Parser output + stromy hned
+
+   return Fl::run ();
 }
 
-
-int main(int argc, char **argv)
-{
-  textbuf = new Fl_Text_Buffer;
-  Fl_Window* window = new_view ();
-  window->show(1, argv);
-  if (argc > 1) load_file (argv[1], -1);
-  return Fl::run ();
-}
-#endif
-
+// kate: indent-width 1; show-tabs true; replace-tabs true; remove-trailing-spaces all

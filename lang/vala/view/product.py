@@ -40,5 +40,6 @@ compiler.compile_program ()
 compiler.close ()
 
 product = cmm_product.Product ()
+product.openString ()   # vystup do retezce (Output.openString/closeString)
 product.send_declaration_list (compiler.global_scope)
-print (product.toString (), end = "")
+print (product.closeString (), end = "")

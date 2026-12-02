@@ -707,11 +707,16 @@ class CParser (ToParser) :
                 name = field.field_name
                 self.putLn ("   if (" + name + " != nullptr)")
                 self.putLn ("      tree->add (" + self.quote (name) + ", " + name + ");")
-          elem = self.list_owner.get (cls, "")
-          if elem != "" and self.listPairOk (cls, elem) :
-             # prvky seznamu za poli (jako gram: CmmNewTypeId)
-             self.putLn ("   for (" + elem + " * subitem = first; subitem != nullptr; subitem = subitem->next)")
-             self.putLn ("      tree->add (\"item\", subitem);")
+          # prvky seznamu: pole items (Sequence <T *>, vzdy vyplnene
+          # parserem); intruzivni first/next nejsou u prvku ve vice
+          # seznamech (listPairOk) a potom by deti chybelo
+          for field in type.field_list :
+             if field.is_list and field.field_name == "items" :
+                self.putLn ("   for (int subitem_inx = 0; subitem_inx < this->" +
+                            field.field_name + ".size (); subitem_inx++)")
+                self.putLn ("      tree->add (\"item\", this->" + field.field_name +
+                            ".get (subitem_inx));")
+                break
           self.putLn ("}")
           self.putLn ()
           self.putLn ("string " + cls + "::type_name ()")
