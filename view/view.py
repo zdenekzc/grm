@@ -23,7 +23,7 @@ from input import fileNameToIndex
 from edit import Editor, FindBox, Bookmark
 from grep import GrepDialog
 # from tools import middleMenuItems, MenuItem
-from tree import Tree, TreeItem, branchContinue
+from tree import Tree, TreeItem, branchContinue, pythonOutlineInto
 from window import MainWindow
 
 # --------------------------------------------------------------------------
@@ -406,12 +406,34 @@ class ViewWindow (MainWindow):
        self.loadFile (cpp_path)
        self.loadFile (py_path)
 
+       # Project tree: the .t source as the project root, generated files
+       # joined (gibbon: env.to_python/to_cpp call win.joinProject ())
+       self.ensureProject (src)
+       self.joinProject (cpp_path)
+       self.joinProject (py_path)
+
        # Tree tab: class/def outline of the generated parser (.py)
        editor = self.getEditor ()
        if editor != None and editor.getFileName () == py_path :
           self.displayPythonCode (editor)
+          # Classes tab: identifier outline of the generated code
+          # (gibbon fills it from compiler data; the generated .py has
+          # the same classes and functions)
+          self.classes.clear ()
+          pythonOutlineInto (self.classes, py_path, str (editor.toPlainText ()))
 
        self.runCommand (sys.executable + " -u " + _shell_quote (py_path))
+
+   def ensureProject (self, fileName) :
+       """Project root node without a full project open (initProject
+       would unload modules and clear the Info panel)."""
+       if self.currentProject == None :
+          node = TreeItem (self.project, os.path.basename (fileName))
+          node.setToolTip (0, fileName)
+          node.setIcon (0, findIcon ("folder"))
+          node.src_file = fileNameToIndex (fileName)
+          self.currentProject = node
+       return self.currentProject
 
    def run_test_suite (self, script) :
        "Run one of the tests/ suites; output streams into the Info panel."

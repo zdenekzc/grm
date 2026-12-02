@@ -434,6 +434,34 @@ class Files (QTreeView):
 #                 (C/C++ files included — clang_tree is not part of
 #                 this repository)
 
+def pythonOutlineInto (tree, fileName, source) :
+   """Outline of a Python source (class/def with indentation) into a
+   Tree. Shared by the Navigator tab and the Classes fill after
+   Run T File (gibbon builds it from compiler data; the generated .py
+   has the same classes and functions)."""
+   fileInx = fileNameToIndex (fileName)
+   parents = [ (-1, tree) ]   # stack of (indent, branch)
+   lineNum = 0
+   for line in source.split ("\n") :
+       lineNum = lineNum + 1
+       m = re.match (r"(\s*)(class|def)\s+(\w+)", line)
+       if not m :
+          continue
+       indent = len (m.group (1))
+       kind   = m.group (2)
+       name   = m.group (3)
+       # pop deeper-or-equal scopes
+       while len (parents) > 1 and parents [-1] [0] >= indent :
+          parents.pop ()
+       branch       = TreeItem (parents [-1] [1], kind + " " + name)
+       branch.src_file = fileInx
+       branch.src_line = lineNum
+       branch.addIcon ("code-class" if kind == "class" else "code-function")
+       parents.append ((indent, branch))
+   # auto-expand top level
+   for i in range (tree.topLevelItemCount ()) :
+       tree.expandItem (tree.topLevelItem (i))
+
 class Navigator (Tree) :
    def __init__ (self, win, toolTabs) :
        super (Navigator, self).__init__ (win)
@@ -473,29 +501,7 @@ class Navigator (Tree) :
           self.outlineProperties (editor, fileName)
 
    def pythonOutline (self, editor, fileName) :
-       fileInx = fileNameToIndex (fileName)
-       source  = str (editor.toPlainText ())
-       parents = [ (-1, self) ]   # stack of (indent, branch)
-       lineNum = 0
-       for line in source.split ("\n") :
-           lineNum = lineNum + 1
-           m = re.match (r"(\s*)(class|def)\s+(\w+)", line)
-           if not m :
-              continue
-           indent = len (m.group (1))
-           kind   = m.group (2)
-           name   = m.group (3)
-           # pop deeper-or-equal scopes
-           while len (parents) > 1 and parents [-1] [0] >= indent :
-              parents.pop ()
-           branch       = TreeItem (parents [-1] [1], kind + " " + name)
-           branch.src_file = fileInx
-           branch.src_line = lineNum
-           branch.addIcon ("code-class" if kind == "class" else "code-function")
-           parents.append ((indent, branch))
-       # auto-expand top level
-       for i in range (self.topLevelItemCount ()) :
-           self.expandItem (self.topLevelItem (i))
+       pythonOutlineInto (self, fileName, str (editor.toPlainText ()))
 
    def outlineProperties (self, editor, fileName) :
        fileInx = fileNameToIndex (fileName)
