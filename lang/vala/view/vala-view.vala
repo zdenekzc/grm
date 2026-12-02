@@ -130,9 +130,10 @@ public class ValaView : Gtk.Window
     }
 
     private Gtk.TextView open_path (string file_name) {
+        /* relativni cesty jsou vuci korenu projektu (zadne ../ na zacatku) */
         string path = file_name;
         if (!GLib.Path.is_absolute (path))
-            path = GLib.Path.build_filename (project_root (), path);
+            path = GLib.Path.build_filename (project_root (), file_name);
         string text = "";
         try {
             uint8[] contents;
