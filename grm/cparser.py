@@ -288,6 +288,8 @@ class CParser (ToParser) :
               self.put_enum (enum.enum_name)
               self.put_enum_item ("none")
               self.put_enum_end ()
+              # konvertor i tak - properties () na nej odkazuje
+              self.declareEnumToString (grammar, enum)
               continue
            self.put_enum (enum.enum_name)
            for value in enum.values :
@@ -300,6 +302,19 @@ class CParser (ToParser) :
    def declareEnumToString (self, grammar, enum) :
        # preklad enumeratoru na text (stary gram: toBasic_kind)
        # i pro globalni enumy: properties () je pouziva pro libovolne pole
+       if self.vala :
+          # vala vyzaduje vyprosteny switch (default) a globalni funkci
+          self.putLn ("public string to" + enum.enum_name + " (" + enum.enum_name + " value)")
+          self.putLn ("{")
+          self.putLn ("   switch (value)")
+          self.putLn ("   {")
+          for value in enum.values :
+             self.putLn ("      case " + value + ": return \"" + value + "\";")
+          self.putLn ("      default: return \"\";")
+          self.putLn ("   }")
+          self.putLn ("}")
+          self.putLn ()
+          return
        if not self.cpp :
           return
        self.putLn ("inline string to" + enum.enum_name + " (" + enum.enum_name + " value)")
@@ -321,6 +336,8 @@ class CParser (ToParser) :
               self.put_enum (enum.enum_name)
               self.put_enum_item ("none")
               self.put_enum_end ()
+              # konvertor i tak - properties () na nej odkazuje
+              self.declareEnumToString (grammar, enum)
               continue
            self.put_enum (enum.enum_name)
            for value in enum.values :
@@ -568,6 +585,77 @@ class CParser (ToParser) :
              self.putLn ("}")
              self.putLn ()
 
+   def auxMethodsVala (self, grammar, type) :
+       # properties/subitems/type_name inline ve tride (vala nema .h/.cpp);
+       # prochazeni AST pro stromy ve vala-view
+       cls = type.type_name
+       super_name = type.super_type.type_name if type.super_type != None else ""
+       virtual = super_name == ""
+       override = super_name != ""
+
+       self.put_func ("properties", cls = cls, virtual = virtual, override = override)
+       self.put_param ("prop", "PropertyIfc")
+       self.put_func_body ()
+       if override :
+          self.putLn ("base.properties (prop);")
+       for field in type.field_list :
+          name = field.field_name
+          if field.is_list and name == "items" :
+             continue   # seznam se vypisuje v subitems
+          if field.is_bool :
+             self.putLn ("prop.add_bool (" + self.quote (name) + ", this." + name + ");")
+          elif field.is_enum :
+             self.putLn ("prop.add_string (" + self.quote (name) + ", to" + field.field_type +
+                         " (this." + name + "));")
+          elif field.is_short or field.is_ushort :
+             self.putLn ("prop.add_unsigned_short (" + self.quote (name) + ", this." + name + ");")
+          elif field.is_tiny or field.is_utiny :
+             self.putLn ("prop.add_unsigned_char (" + self.quote (name) + ", this." + name + ");")
+          elif field.is_long or field.is_ulong :
+             self.putLn ("prop.add_long_long (" + self.quote (name) + ", this." + name + ");")
+          elif field.is_str :
+             self.putLn ("prop.add_string (" + self.quote (name) + ", this." + name + ");")
+          elif field.is_int :
+             self.putLn ("prop.add_int (" + self.quote (name) + ", this." + name + ");")
+          elif field.is_list :
+             self.putLn ("prop.add_unknown (" + self.quote (name) + ");")
+          elif field.field_type in grammar.struct_dict :
+             self.putLn ("prop.add_pointer (" + self.quote (name) + ", this." + name + ");")
+          else :
+             self.putLn ("prop.add_unknown (" + self.quote (name) + ");")
+       self.put_func_end ()
+
+       self.put_func ("subitems", cls = cls, virtual = virtual, override = override)
+       self.put_param ("tree", "TreeIfc")
+       self.put_func_body ()
+       if override :
+          self.putLn ("base.subitems (tree);")
+       # poduzly z gramatiky (jako v implementAuxMethods): ukazatele na
+       # struktury, ktere naplni pravidla; pole z bloku < struct ... { } >
+       # (hidden) jsou zpetne odkazy - walkery by se zacyklily
+       for field in type.field_list :
+          if field.hidden or field.is_list :
+             continue
+          if field.field_type in grammar.struct_dict :
+             name = field.field_name
+             self.putLn ("if (this." + name + " != null)")
+             self.putLn ("   tree.add (" + self.quote (name) + ", this." + name + ");")
+       # prvky seznamu: pole items (intruzivni cleny first/next se pro
+       # vala negeneruji, pole items ma kazdy vlastnik seznamu)
+       for field in type.field_list :
+          if field.is_list and field.field_name == "items" :
+             elem = self.subst (grammar, field.field_type)
+             self.putLn ("foreach (weak " + elem + " subitem in this.items)")
+             self.putLn ("   tree.add (\"item\", subitem);")
+             break
+       self.put_func_end ()
+
+       self.put_func ("type_name", type = "string", cls = cls, virtual = virtual, override = override)
+       self.put_func_body ()
+       self.put_return (self.quote (cls))
+       self.put_func_end ()
+       self.empty_line ()
+
    def implementAuxMethods (self, grammar) :
        # properties/subitems/type_name jako ve starem cmm_data.cpp
        for type in grammar.struct_list :
@@ -640,6 +728,11 @@ class CParser (ToParser) :
        for type in grammar.struct_list :
            if not type.skip_decl : # skip Rust composed types
               self.declareStruct (grammar, type)
+              continue
+           # preskocena trida (substitovana): jeji enumy se preceji maji
+           # prevest na text - properties () jinych trid je pouziva
+           for enum_name in type.enums :
+              self.declareEnumToString (grammar, type.enums [enum_name])
        for t in grammar.typedef_list :
            if t.old_name != "" :
               self.put_typedef (t.old_name, t.new_name)
@@ -847,6 +940,11 @@ class CParser (ToParser) :
           self.new_line ()
           self.put_begin ()
 
+       # properties/subitems/type_name inline ve tride (vala) - pred
+       # put_method_declarations, ktere pro vala funkce z tridy vypisuje
+       if self.vala and self.old_aux :
+          self.auxMethodsVala (grammar, type)
+
        self.put_method_declarations (type.type_name)
 
        "end of class"
@@ -861,6 +959,26 @@ class CParser (ToParser) :
              self.putLn (self.access + method_name + self.call + ";")
           else :
              self.putLn (self.access + method_name + " (result);")
+
+   def declareAuxInterfaces (self, grammar) :
+       "TreeIfc/PropertyIfc pro vala (C++ je bere z runtime hlavicky)"
+       self.putLn ("public interface TreeIfc")
+       self.putLn ("{")
+       self.putLn ("   public abstract void add (string name, " + self.base_name + " value);")
+       self.putLn ("}")
+       self.putLn ()
+       self.putLn ("public interface PropertyIfc")
+       self.putLn ("{")
+       self.putLn ("   public abstract void add_int (string name, int value);")
+       self.putLn ("   public abstract void add_long_long (string name, int64 value);")
+       self.putLn ("   public abstract void add_unsigned_short (string name, ushort value);")
+       self.putLn ("   public abstract void add_unsigned_char (string name, uchar value);")
+       self.putLn ("   public abstract void add_bool (string name, bool value);")
+       self.putLn ("   public abstract void add_string (string name, string value);")
+       self.putLn ("   public abstract void add_pointer (string name, " + self.base_name + " value);")
+       self.putLn ("   public abstract void add_unknown (string name);")
+       self.putLn ("}")
+       self.putLn ()
 
    def declareCustomMethods (self, grammar) :
        for m in grammar.method_list :
@@ -1917,6 +2035,10 @@ class CParser (ToParser) :
        initSymbols (grammar)
        self.declareSymbols (grammar)
        self.declareEnumTypes (grammar)
+
+       # TreeIfc/PropertyIfc pro stromy AST (C++ je bere z runtime hlavicky)
+       if self.old_aux :
+          self.declareAuxInterfaces (grammar)
 
        self.declareParser (grammar)
 

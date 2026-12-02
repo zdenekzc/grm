@@ -1,28 +1,53 @@
-/* vala-view.vala — malé IDE pro generovaný Vala parser.
+/* vala-view.vala — malé IDE pro generovaný Vala parser (gramatika cmm.g).
 
    Původní gibbon vala-view používal Gtk.SourceView (gtksourceview3),
    který v tomto prostředí není; zde je zjednodušený port na Gtk.TextView.
-   Navíc má akci "Parse Pascal": text v editoru předá vygenerovanému
-   Parser/Product z pas.g a výsledek vypíše na kartu "Parser output".
 
-   Build: make (vygeneruje pas_parser.vala/pas_product.vala, přeloží). */
+   Funkce:
+     - File > Open: .cc zdroj do nové záložky (vice souboru vedle sebe),
+     - Parse C--: aktuální zdroj předá vygenerovanému Parser/Product
+       z cmm.g; výstup produktu (cproduct) se vypíše do záložky
+       "Parser output",
+     - strom tříd (Classes) a strom AST (Tree) vlevo.
+
+   Stromy staví na introspekci vygenerovaných tříd: každý uzel má
+   type_name () a subitems (TreeIfc) (cparser.py --vala, old_aux).
+
+   Build: sh translate.sh && make (viz makefile). */
 
 using Gtk;
 
+/* jeden poduzel v subitems (TreeIfc) */
+private class Entry {
+    public string name;
+    public CmmBasic node;
+    public Entry (string n, CmmBasic b) { name = n; node = b; }
+}
+
+/* sbér poduzlu pres vygenerovane subitems () */
+private class SubItems : GLib.Object, TreeIfc {
+    public Entry [] entries = new Entry [0];
+    public void add (string name, CmmBasic value) {
+        entries += new Entry (name, value);
+    }
+}
+
 public class ValaView : Gtk.Window
 {
-    private Gtk.TextView text_view;
+    private Gtk.Notebook notebook;          // vpravo: zdroje + Parser output
+    private Gtk.TreeView ast_tree;          // vlevo dole: strom AST
+    private Gtk.TreeStore ast_store;
+    private Gtk.TreeView class_tree;        // vlevo nahore: strom trid
+    private Gtk.TreeStore class_store;
+    private int output_page = -1;
     private Gtk.TextView output_view;
-    private File file;
 
     public ValaView () {}
 
     construct {
-        title = "Vala View";
-        set_default_size (900, 600);
+        title = "Vala View (cmm)";
+        set_default_size (1100, 700);
         window_position = Gtk.WindowPosition.CENTER;
-
-        file = null;
 
         /* Menu */
         var menu_bar = new Gtk.MenuBar ();
@@ -31,103 +56,279 @@ public class ValaView : Gtk.Window
         var file_menu = new Gtk.Menu ();
         item_file.set_submenu (file_menu);
 
-        var item_open = new Gtk.MenuItem.with_label ("Open");
+        var item_open = new Gtk.MenuItem.with_label ("Open .cc");
         file_menu.add (item_open);
-        var item_save = new Gtk.MenuItem.with_label ("Save");
-        file_menu.add (item_save);
-        var item_parse = new Gtk.MenuItem.with_label ("Parse Pascal");
+        var item_parse = new Gtk.MenuItem.with_label ("Parse C--");
         file_menu.add (item_parse);
         var item_quit = new Gtk.MenuItem.with_label ("Quit");
         file_menu.add (item_quit);
 
-        /* Editor */
-        text_view = new Gtk.TextView ();
-        text_view.set_wrap_mode (Gtk.WrapMode.WORD);
-        text_view.buffer.text = "";
-        var edit_scroll = new Gtk.ScrolledWindow (null, null);
-        edit_scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
-        edit_scroll.add (text_view);
-        edit_scroll.hexpand = true;
-        edit_scroll.vexpand = true;
+        /* stromy vlevo */
+        class_store = new TreeStore (1, typeof (string));
+        class_tree = new TreeView.with_model (class_store);
+        class_tree.insert_column_with_attributes (-1, "Classes",
+            new CellRendererText (), "text", 0, null);
 
-        /* Parser output */
-        output_view = new Gtk.TextView ();
-        output_view.editable = false;
-        output_view.set_wrap_mode (Gtk.WrapMode.WORD);
-        output_view.buffer.text = "";
-        var out_scroll = new Gtk.ScrolledWindow (null, null);
-        out_scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
-        out_scroll.add (output_view);
-        out_scroll.hexpand = true;
-        out_scroll.vexpand = true;
+        ast_store = new TreeStore (1, typeof (string));
+        ast_tree = new TreeView.with_model (ast_store);
+        ast_tree.insert_column_with_attributes (-1, "AST",
+            new CellRendererText (), "text", 0, null);
 
-        var notebook = new Notebook ();
-        notebook.append_page (edit_scroll, new Label ("Edit"));
-        notebook.append_page (out_scroll, new Label ("Parser output"));
+        var class_scroll = new Gtk.ScrolledWindow (null, null);
+        class_scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
+        class_scroll.add (class_tree);
+
+        var ast_scroll = new Gtk.ScrolledWindow (null, null);
+        ast_scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
+        ast_scroll.add (ast_tree);
+
+        var tree_book = new Gtk.Notebook ();
+        tree_book.append_page (class_scroll, new Label ("Classes"));
+        tree_book.append_page (ast_scroll, new Label ("AST"));
+
+        /* záložky zdroju + vystup vpravo */
+        notebook = new Notebook ();
+
+        var paned = new Paned (Gtk.Orientation.HORIZONTAL);
+        paned.add1 (tree_book);
+        paned.add2 (notebook);
+        paned.position = 300;
 
         var vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
         vbox.add (menu_bar);
-        vbox.add (notebook);
+        vbox.add (paned);
         this.add (vbox);
 
         item_open.activate.connect (on_open);
-        item_save.activate.connect (on_save);
         item_parse.activate.connect (on_parse);
         item_quit.activate.connect (Gtk.main_quit);
         destroy.connect (Gtk.main_quit);
+
+        /* prvni zalozka: ukazkovy zdroj */
+        open_path ("tests/examples/btree.cc");
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* zdrojove soubory v zalozkach                                     */
+
+    /* koren projektu: binarka je v <root>/lang/vala/view */
+    private string project_root () {
+        var exe = GLib.FileUtils.read_link ("/proc/self/exe");
+        if (exe == null)
+            return ".";
+        return GLib.Path.get_dirname (GLib.Path.get_dirname (
+               GLib.Path.get_dirname (exe)));
+    }
+
+    private Gtk.TextView open_path (string file_name) {
+        string path = file_name;
+        if (!GLib.Path.is_absolute (path))
+            path = GLib.Path.build_filename (project_root (), path);
+        string text = "";
+        try {
+            uint8[] contents;
+            string etag;
+            var file = File.new_for_path (path);
+            file.load_contents (null, out contents, out etag);
+            text = (string) contents;
+        } catch (Error e) {
+            stdout.printf ("Error: %s\n", e.message);
+            return null;
+        }
+
+        var view = new Gtk.TextView ();
+        view.set_wrap_mode (Gtk.WrapMode.NONE);
+        view.monospace = true;
+        view.buffer.text = text;
+        var scroll = new Gtk.ScrolledWindow (null, null);
+        scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
+        scroll.add (view);
+
+        string title = GLib.Path.get_basename (path);
+        notebook.append_page (scroll, new Label (title));
+        notebook.set_tab_reorderable (scroll, true);
+        notebook.show_all ();
+        notebook.set_current_page (notebook.page_num (scroll));
+        return view;
     }
 
     private void on_open () {
         var chooser = new Gtk.FileChooserDialog (
-            "Select a file", this, Gtk.FileChooserAction.OPEN,
+            "Open a .cc file", this, Gtk.FileChooserAction.OPEN,
             "_Cancel", Gtk.ResponseType.CANCEL,
             "_Open", Gtk.ResponseType.ACCEPT);
-        chooser.set_select_multiple (false);
         if (chooser.run () == Gtk.ResponseType.ACCEPT) {
-            file = chooser.get_file ();
-            try {
-                uint8[] contents;
-                string etag;
-                file.load_contents (null, out contents, out etag);
-                text_view.buffer.text = (string) contents;
-            } catch (Error e) {
-                stdout.printf ("Error: %s\n", e.message);
-            }
+            var file = chooser.get_file ();
+            if (file != null)
+                open_path (file.get_path ());
         }
         chooser.close ();
     }
 
-    private void on_save () {
-        if (file == null)
+    private string current_text () {
+        var widget = notebook.get_nth_page (notebook.get_current_page ());
+        var scroll = widget as Gtk.Bin;
+        var view = (scroll != null ? scroll.get_child () : widget) as Gtk.TextView;
+        if (view == null)
+            return "";
+        return view.buffer.text;
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* Parse C--: parser + product nad aktualnim zdrojem                */
+
+    private void on_parse () {
+        string text = current_text ();
+        if (text == "") {
+            show_output ("<no source open>");
             return;
+        }
+        CmmStatSect tree = null;
+        string message = "";
         try {
-            file.replace_contents (text_view.buffer.text.data, null, false,
-                                   FileCreateFlags.NONE, null);
+            var parser = new Parser ();
+            parser.openString (text);
+            parser.nextToken ();
+            tree = parser.parse_declaration_list ();
         } catch (Error e) {
-            stdout.printf ("Error: %s\n", e.message);
+            message = e.message;
+        }
+        if (tree == null) {
+            show_output ("parse failed: " + message);
+            return;
+        }
+
+        /* produkt: preklad stromu zpet na text (cproduct) */
+        var product = new Product ();
+        product.send_declaration_list (tree);
+        show_output (product.toString ());
+
+        /* stromy */
+        class_store.clear ();
+        ast_store.clear ();
+        TreeIter root;
+        ast_store.append (out root, null);
+        ast_store.set (root, 0, tree.type_name (), -1);
+        fill_ast (root, tree, 0);
+        walk_for_classes (null, tree, 0);
+        class_tree.expand_all ();
+    }
+
+    private void show_output (string text) {
+        if (output_page < 0 || notebook.get_nth_page (output_page) == null) {
+            output_view = new Gtk.TextView ();
+            output_view.editable = false;
+            output_view.monospace = true;
+            var scroll = new Gtk.ScrolledWindow (null, null);
+            scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
+            scroll.add (output_view);
+            output_page = notebook.append_page (scroll, new Label ("Parser output"));
+            notebook.show_all ();
+        }
+        output_view.buffer.text = text;
+        notebook.set_current_page (output_page);
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* strom AST: rekurzni prochazka pres subitems ()                   */
+
+    private void fill_ast (TreeIter parent, CmmBasic node, int depth) {
+        if (depth > 12)
+            return;   // pojistka proti zacykleni
+        var sub = new SubItems ();
+        node.subitems (sub);
+        foreach (var e in sub.entries) {
+            TreeIter iter;
+            ast_store.append (out iter, parent);
+            ast_store.set (iter, 0, e.name + ": " + e.node.type_name (), -1);
+            fill_ast (iter, e.node, depth + 1);
         }
     }
 
-    /* Parser a produkt jsou vygenerované z lang/pas.g (viz translate.sh). */
-    private void on_parse () {
-        var parser = new Parser ();
-        try {
-            parser.openString (text_view.buffer.text);
-            parser.nextToken ();
-            var tree = parser.parse_module_decl ();
-            var product = new Product ();
-            product.send_module_decl (tree);
-            output_view.buffer.text = product.toString ();
-        } catch (Error e) {
-            output_view.buffer.text = e.message;
+    /* ---------------------------------------------------------------- */
+    /* strom trid: CmmClassDecl, jeho polozky a metody                  */
+
+    private void walk_for_classes (TreeIter? parent, CmmBasic node, int depth) {
+        if (depth > 12)
+            return;
+        if (node is CmmClassDecl) {
+            var cls = (CmmClassDecl) node;
+            string name = "?";
+            if (cls.simp_name != null && cls.simp_name is CmmSimpleName)
+                name = ((CmmSimpleName) cls.simp_name).id;
+            TreeIter iter;
+            class_store.append (out iter, parent);
+            class_store.set (iter, 0, "class " + name, -1);
+            if (cls.members != null && cls.members.items != null)
+                foreach (var stat in cls.members.items)
+                    class_item (iter, stat, depth + 1);
+            return;   // clenove prochazeni vyse
         }
+        var sub = new SubItems ();
+        node.subitems (sub);
+        foreach (var e in sub.entries)
+            walk_for_classes (parent, e.node, depth + 1);
+    }
+
+    private void class_item (TreeIter parent, CmmStat stat, int depth) {
+        if (stat is CmmClassDecl) {
+            walk_for_classes (parent, stat, depth);   // vnorena trida
+            return;
+        }
+        if (stat is CmmSimpleDecl) {
+            var decl = (CmmSimpleDecl) stat;
+            if (decl.items == null)
+                return;
+            foreach (var item in decl.items) {
+                if (item.declarator == null)
+                    continue;
+                string name = declarator_name (item.declarator);
+                if (name == "")
+                    continue;
+                TreeIter iter;
+                class_store.append (out iter, parent);
+                class_store.set (iter, 0,
+                    name + (decl.body != null ? " ()" : ""), -1);
+            }
+        }
+    }
+
+    /* jmeno deklaratoru: BasicDeclarator ho ma primo, dalsi varianty
+       (pointer, pole, funkce, nested) pres inner_declarator */
+    private string declarator_name (CmmDeclarator d) {
+        if (d is CmmBasicDeclarator) {
+            var q = ((CmmBasicDeclarator) d).qual_name;
+            if (q != null && q is CmmSimpleName)
+                return ((CmmSimpleName) q).id;
+            return "";
+        }
+        var sub = new SubItems ();
+        d.subitems (sub);
+        foreach (var e in sub.entries)
+            if (e.node is CmmDeclarator) {
+                var s = declarator_name ((CmmDeclarator) e.node);
+                if (s != "")
+                    return s;
+            }
+        return "";
     }
 
     public static int main (string[] args) {
         Gtk.init (ref args);
         var win = new ValaView ();
+        var parse = false;
+        for (int i = 1; i < args.length; i++) {
+            if (args [i] == "--parse")
+                parse = true;
+            else
+                win.open_path (args [i]);
+        }
         win.show_all ();
+        if (parse)
+            win.on_parse ();   // otevre Parser output a stromy hned
         Gtk.main ();
         return 0;
     }
 }
+
+// kate: indent-width 1; show-tabs true; replace-tabs true; remove-trailing-spaces all
