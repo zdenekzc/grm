@@ -59,6 +59,7 @@ class ModuleInfo (object) :
        self.configs = [ ]         # (jmeno, hodnota, immediate) - make NAME= ... zmeni
        self.build = ""            # podadresar v $(top_srcdir)/_build (objekty, znacky)
        self.current_cond = ""     # d.cond (...) jako v makefiles.py
+       self.find_pycache = False  # clean maze __pycache__ v celem stromu (find)
        self.text = ""
        module_list.append (self)
 
@@ -142,6 +143,10 @@ class ModuleInfo (object) :
 
    def clean_dir (self, * args) :
        self.clean_dirs.extend (args)
+
+   def clean_pycache_all (self) :
+       # clean maze __pycache__ v celem stromu (find od top_srcdir)
+       self.find_pycache = True
 
 def Module (p_name, p_directory) :
     return ModuleInfo (p_name, p_directory)
@@ -319,6 +324,8 @@ def prepare_makefile (d) :
     t = t + "clean:\n"
     if dirs :
        t = t + "\t- rm -rf " + " ".join (dirs) + "\n"
+    if d.find_pycache :
+       t = t + "\tfind $(top_srcdir) -name __pycache__ -type d -prune -exec rm -rf {} +\n"
     t = t + "\ttest -z \"$(CLEAN_FILES)\" || rm -f $(CLEAN_FILES)\n"
     for s in d.subdirs :
         t = t + "\t$(MAKE) -C " + s + " clean\n"
@@ -372,6 +379,7 @@ def source_modules (base_dir) :
    d.rule ("test", "", "$(MAKE) -C tests test", phony = True)
 
    d.clean_dir ("$(top_srcdir)/_build")
+   d.clean_pycache_all ()   # __pycache__ ve vsech adresarich (code/, view/, ...)
 
    # -- grm: generator parseru (Python, nic se nepreklada) --
 

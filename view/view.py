@@ -198,7 +198,7 @@ class ViewWindow (MainWindow):
        for title, script in [
            ("Test &Generate (iced-x86)", "test_generate.py"),
            ("Test LLVM &IR",             "test_llvm.py"),
-           ("Test &.t Examples",         "test_t_examples.py"),
+           ("Test &T examples",          "test_t_examples.py"),
            ("Test &Set Examples",        "test_set.py"),
        ] :
            act = QAction (title, self)
@@ -212,6 +212,14 @@ class ViewWindow (MainWindow):
        # help menu
 
        self.helpMenu = self.addTopMenu ("&Help")
+
+       # menus Window, Tabs, Jump (created earlier in window.py) move after
+       # &Tools: insert them before &Help -> ... Project, Examples, Tools,
+       # Window, Tabs, Jump, Help
+       menuBar = self.menuBar ()
+       menuBar.insertAction (self.helpMenu.menuAction (), self.windowMenu.menuAction ())
+       menuBar.insertAction (self.helpMenu.menuAction (), self.tabsMenu.menuAction ())
+       menuBar.insertAction (self.helpMenu.menuAction (), self.jumpMenu.menuAction ())
 
        for title, url in [
            ("&Python Documentation",  "https://docs.python.org/3/"),

@@ -18,6 +18,7 @@ CLEAN_FILES =
 
 clean:
 	- rm -rf $(top_srcdir)/_build
+	find $(top_srcdir) -name __pycache__ -type d -prune -exec rm -rf {} +
 	test -z "$(CLEAN_FILES)" || rm -f $(CLEAN_FILES)
 	$(MAKE) -C grm clean
 	$(MAKE) -C cmm clean
