@@ -65,6 +65,8 @@ public class ValaView : Gtk.Window
     private Gtk.TreeView prop_view;         // vpravo: tabulka properties
     private Gtk.ListStore prop_store;
     private Gtk.Label prop_title;
+    private Gtk.TextView parse_source_view;  // zdroj, ktery se parsuje (skok na radek)
+    private bool tree_fill = false;          // pri plneni stromu neskakat
     private Gtk.TreeView class_tree;        // vlevo nahore: strom trid
     private Gtk.TreeStore class_store;
     private int output_page = -1;
@@ -166,9 +168,6 @@ public class ValaView : Gtk.Window
         item_parse.activate.connect (on_parse);
         item_quit.activate.connect (Gtk.main_quit);
         destroy.connect (Gtk.main_quit);
-
-        /* prvni zalozka: ukazkovy zdroj */
-        open_path ("tests/examples/btree.cc");
     }
 
     /* ---------------------------------------------------------------- */
@@ -291,6 +290,8 @@ public class ValaView : Gtk.Window
             tree = null;
         }
         if (tree != null) {
+            parse_source_view = view;   // skoky z AST stromu
+            tree_fill = true;
             class_store.clear ();
             ast_store.clear ();
             ast_nodes = new CmmBasic [0];
@@ -302,6 +303,7 @@ public class ValaView : Gtk.Window
             fill_ast (root, tree, 0);
             walk_for_classes (null, tree, 0);
             class_tree.expand_all ();
+            tree_fill = false;
             fill_properties (tree);   // properties korene
         }
     }
@@ -325,7 +327,7 @@ public class ValaView : Gtk.Window
     /* strom AST: rekurzni prochazka pres subitems ()                   */
 
     private void fill_ast (TreeIter parent, CmmBasic node, int depth) {
-        if (depth > 12)
+        if (tree_fill || depth > 12)
             return;   // pojistka proti zacykleni
         var sub = new SubItems ();
         node.subitems (sub);
@@ -343,6 +345,8 @@ public class ValaView : Gtk.Window
     /* properties vybraneho uzlu (generovane properties () metody)      */
 
     private void on_ast_selected () {
+        if (tree_fill)
+            return;
         Gtk.TreeModel model;
         Gtk.TreeIter iter;
         if (! ast_tree.get_selection ().get_selected (out model, out iter))
@@ -355,6 +359,28 @@ public class ValaView : Gtk.Window
         prop_title.label = node.type_name ();
         prop_store.clear ();
         node.properties (new PropertyFiller (prop_store));
+        jump_to_node (node);
+    }
+
+    /* klik do AST stromu: skok na radek uzlu v parsovanem zdroji
+       (CmmBasic.src_line je jednobazovy; src_file > 0 jsou include
+       soubory - ty se oteviraji, az budou includes podporovany) */
+    private void jump_to_node (CmmBasic node) {
+        if (node.src_file != 0 || node.src_line <= 0)
+            return;
+        var view = parse_source_view;
+        if (view == null)
+            return;
+        var scroll = view.get_parent () as Gtk.Widget;
+        if (scroll != null) {
+            int page = notebook.page_num (scroll);
+            if (page >= 0)
+                notebook.set_current_page (page);
+        }
+        Gtk.TextIter iter;
+        view.buffer.get_iter_at_line (out iter, node.src_line - 1);
+        view.buffer.place_cursor (iter);
+        view.scroll_to_iter (iter, 0.0, true, 0.0, 0.1);
     }
 
     private void fill_properties (CmmBasic node) {
@@ -435,13 +461,21 @@ public class ValaView : Gtk.Window
         Gtk.init (ref args);
         var win = new ValaView ();
         var parse = false;
+        var no_default = false;
+        var opened = false;
         for (int i = 1; i < args.length; i++) {
             if (args [i] == "--parse")
                 parse = true;
-            else
+            else if (args [i] == "--no-default")
+                no_default = true;
+            else {
                 win.open_path (args [i]);
+                opened = true;
+            }
         }
         win.show_all ();
+        if (! opened && ! no_default)
+            win.open_path ("tests/examples/btree.cc");   // vychozi priklad
         if (parse)
             win.on_parse ();   // otevre Parser output a stromy hned
         Gtk.main ();

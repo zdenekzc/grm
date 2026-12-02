@@ -36,4 +36,4 @@ if [ -f "$example" ] ; then
    grep -v '^[[:space:]]*#' "$example" > "$src"
 fi
 
-exec ./vala-view.bin "$src" $args
+exec ./vala-view.bin --no-default "$src" $args
