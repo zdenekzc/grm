@@ -117,22 +117,21 @@ class ViewWindow (MainWindow):
        menu.addSeparator ()
 
        act = QAction ("Run &T File", self)
-       self.cmm_anchor_action = act   # cmm_plugin vklada sve polozky pred tuto
        act.setIcon (findIcon ("text-x-script"))
-       act.setShortcut ("Shift+F11")
+       act.setShortcut ("F9")
        act.triggered.connect (self.run_t_file)
        menu.addAction (act)
 
        act = QAction ("Run C-- File using Cmm &Generate (iced-x86)", self)
        act.setIcon (findIcon ("text-x-c++src"))
-       act.setShortcut ("Shift+F9")
+       act.setShortcut ("F10")
        act.triggered.connect (lambda checked = False :
                               self.run_cpp_file_cmm ("--iced"))
        menu.addAction (act)
 
        act = QAction ("Run C-- File using Cmm &LLVM IR", self)
        act.setIcon (findIcon ("text-x-c++src"))
-       act.setShortcut ("Shift+F10")
+       act.setShortcut ("F11")
        act.triggered.connect (lambda checked = False :
                               self.run_cpp_file_cmm ("--llvm"))
        menu.addAction (act)
@@ -178,20 +177,16 @@ class ViewWindow (MainWindow):
        # their tools/container-tools and tools/kube-tools scripts are
        # not part of this repository.)
 
-       # Code-tooling plugins (top-level &Grammar menu; cmm_plugin vklada
-       # sve polozky do menu Project).
-       # Imports are lazy so a missing dependency in grm/cmm doesn't
+       # Code-tooling plugin (top-level &Grammar menu). The cmm_plugin
+       # (former &C-- menu, C-- Compile/Run) was removed - its work is
+       # covered by Run T File and the Run C-- File items above.
+       # Imports are lazy so a missing dependency in grm doesn't
        # crash the whole editor — the menu is just absent.
        try :
           from gram_plugin import installGrammarPlugin
           installGrammarPlugin (self)
        except Exception as e :
           print ("gram_plugin not loaded:", e)
-       try :
-          from cmm_plugin import installCmmPlugin
-          installCmmPlugin (self)
-       except Exception as e :
-          print ("cmm_plugin not loaded:", e)
 
        # &Examples menu populated from tools.ini (t-examples, C-- examples, set).
        try :

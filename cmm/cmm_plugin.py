@@ -107,28 +107,11 @@ class Plugin (CodePlugin) :
 
 # --------------------------------------------------------------------------
 
-def installCmmPlugin (win) :
-    """Register the C-- items in the Project menu of `win` (the &C-- top
-    menu is gone): C-- Compile and C-- Run are inserted before
-    Run Python File, separated by a separator. The plugin class wraps
-    code/env.py CodePlugin — parser generation plus the C-- compiler."""
-    plugin = Plugin (win)
-    menu = win.runMenu
-    before = win.cmm_anchor_action
-
-    act = QAction ("C-- &Compile", win)
-    act.setShortcut ("F11")
-    act.triggered.connect (plugin.cmmCompile)
-    menu.insertAction (before, act)
-
-    act = QAction ("C-- &Run", win)
-    act.setShortcut ("F12")
-    act.triggered.connect (plugin.cmmRun)
-    menu.insertAction (before, act)
-
-    menu.insertSeparator (before)
-
-    return plugin
+# The former &C-- menu (installCmmPlugin: C-- Compile / C-- Run) was
+# removed - its work is covered by the Project menu items Run T File
+# and Run C-- File using Cmm Generate/LLVM. The Plugin class stays as
+# the in-process wrapper around code/env.py (parser generation plus
+# the C-- compiler).
 
 # --------------------------------------------------------------------------
 
