@@ -1,12 +1,14 @@
 #!/bin/sh
-# run-example.sh - spusti vala-view s testovacim zdrojakem
+# run-example.sh - spusti vala-view s ukazkovym zdrojakem
 #
-#   sh run-example.sh              postavi binarku (je-li treba) a spusti
-#                                  GUI; tests/examples/btree.cc otevira
-#                                  aplikace sama jako vychozi zalozku
-#   sh run-example.sh --parse      navic hned parsuje (Parser output, stromy)
-#   sh run-example.sh <soubor>...  otevre dalsi soubory (relativni cesty
-#                                  jsou vuci korenu projektu)
+#   sh run-example.sh                      testovaci priklad (btree.cc)
+#   sh run-example.sh tests/examples/dama.cc [--parse]
+#   sh run-example.sh --parse              hned parsuje (Parser output, stromy)
+#
+# Radky zacinajici '#' (#include ...) se odstrani: holý parser (stromy
+# Classes/AST) je neumi; Parser output (product.py) #include zvlada,
+# preklad probehne i s nimi - vypis proto obsahuje i deklarace ze
+# stubu (stdio.h, ...).
 
 cd "$(dirname "$0")" || exit 1
 
@@ -14,4 +16,24 @@ if [ ! -x vala-view.bin ] ; then
    make || exit 1
 fi
 
-exec ./vala-view.bin "$@"
+example="tests/examples/btree.cc"
+args=""
+for a in "$@" ; do
+   case "$a" in
+      --parse) args="$args --parse" ;;
+      -*)      args="$args $a" ;;
+      *)       example="$a" ;;
+   esac
+done
+
+# odstraneni radku s '#' (#include, #define) do docasne kopie
+src="$example"
+if [ ! -f "$example" ] ; then
+   example="$(dirname "$0")/../../../$example"
+fi
+if [ -f "$example" ] ; then
+   src="/tmp/run-example-$(basename "$example")"
+   grep -v '^[[:space:]]*#' "$example" > "$src"
+fi
+
+exec ./vala-view.bin "$src" $args

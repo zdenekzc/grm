@@ -161,6 +161,7 @@ public class ValaView : Gtk.Window
         notebook.set_tab_reorderable (scroll, true);
         notebook.show_all ();
         notebook.set_current_page (notebook.page_num (scroll));
+        view.set_data<string> ("path", path);   // cesta pro product.py
         return view;
     }
 
@@ -177,10 +178,14 @@ public class ValaView : Gtk.Window
         chooser.close ();
     }
 
-    private string current_text () {
+    private Gtk.TextView current_view () {
         var widget = notebook.get_nth_page (notebook.get_current_page ());
         var scroll = widget as Gtk.Bin;
-        var view = (scroll != null ? scroll.get_child () : widget) as Gtk.TextView;
+        return (scroll != null ? scroll.get_child () : widget) as Gtk.TextView;
+    }
+
+    private string current_text () {
+        var view = current_view ();
         if (view == null)
             return "";
         return view.buffer.text;
@@ -195,35 +200,51 @@ public class ValaView : Gtk.Window
             show_output ("<no source open>");
             return;
         }
+
+        /* Parser output: cproduct pres python - parser s realnymi
+           predikaty (cmm_comp.CmmCustomCompiler) a produkt
+           cmm_product.Product; zvladne plne priklady (btree.cc) */
+        string output = "";
+        var view = current_view ();
+        string? src = view != null ? view.get_data<string> ("path") : null;
+        try {
+            var script = GLib.Path.build_filename (project_root (),
+                "lang", "vala", "view", "product.py");
+            var argv = new string [] { "python3", script,
+                src != null ? src : "-" };
+            string stdout_buf, stderr_buf;
+            GLib.Process.spawn_sync (null, argv, null,
+                GLib.SpawnFlags.SEARCH_PATH, null,
+                out stdout_buf, out stderr_buf, null);
+            output = stdout_buf;
+            if (output == "")
+                output = stderr_buf;
+        } catch (Error e) {
+            output = e.message;
+        }
+        show_output (output);
+
+        /* stromy: vala parse in-process (stuby predikatu - u slozitych
+           prikladu jen degradovany strom) */
         CmmStatSect tree = null;
-        string message = "";
         try {
             var parser = new Parser ();
             parser.openString (text);
             parser.nextToken ();
             tree = parser.parse_declaration_list ();
         } catch (Error e) {
-            message = e.message;
+            tree = null;
         }
-        if (tree == null) {
-            show_output ("parse failed: " + message);
-            return;
+        if (tree != null) {
+            class_store.clear ();
+            ast_store.clear ();
+            TreeIter root;
+            ast_store.append (out root, null);
+            ast_store.set (root, 0, tree.type_name (), -1);
+            fill_ast (root, tree, 0);
+            walk_for_classes (null, tree, 0);
+            class_tree.expand_all ();
         }
-
-        /* produkt: preklad stromu zpet na text (cproduct) */
-        var product = new Product ();
-        product.send_declaration_list (tree);
-        show_output (product.toString ());
-
-        /* stromy */
-        class_store.clear ();
-        ast_store.clear ();
-        TreeIter root;
-        ast_store.append (out root, null);
-        ast_store.set (root, 0, tree.type_name (), -1);
-        fill_ast (root, tree, 0);
-        walk_for_classes (null, tree, 0);
-        class_tree.expand_all ();
     }
 
     private void show_output (string text) {
