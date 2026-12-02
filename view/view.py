@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 
-import sys, os, importlib, subprocess
+import sys, os, importlib, subprocess, shutil
 
 from PyQt5.QtCore import *
 from PyQt5.QtGui import *
@@ -116,6 +116,29 @@ class ViewWindow (MainWindow):
 
        menu.addSeparator ()
 
+       act = QAction ("Run &T File", self)
+       self.cmm_anchor_action = act   # cmm_plugin vklada sve polozky pred tuto
+       act.setIcon (findIcon ("text-x-script"))
+       act.setShortcut ("Shift+F11")
+       act.triggered.connect (self.run_t_file)
+       menu.addAction (act)
+
+       act = QAction ("Run C-- File using Cmm &Generate (iced-x86)", self)
+       act.setIcon (findIcon ("text-x-c++src"))
+       act.setShortcut ("Shift+F9")
+       act.triggered.connect (lambda checked = False :
+                              self.run_cpp_file_cmm ("--iced"))
+       menu.addAction (act)
+
+       act = QAction ("Run C-- File using Cmm &LLVM IR", self)
+       act.setIcon (findIcon ("text-x-c++src"))
+       act.setShortcut ("Shift+F10")
+       act.triggered.connect (lambda checked = False :
+                              self.run_cpp_file_cmm ("--llvm"))
+       menu.addAction (act)
+
+       menu.addSeparator ()
+
        act = QAction ("Run &Python File", self)
        act.setIcon (findIcon ("text-x-python"))
        act.setShortcut ("Shift+F7")
@@ -128,24 +151,9 @@ class ViewWindow (MainWindow):
        act.triggered.connect (self.run_cpp_file)
        menu.addAction (act)
 
-       act = QAction ("Run C++ File using Cmm &Generate (iced-x86)", self)
-       act.setIcon (findIcon ("text-x-c++src"))
-       act.setShortcut ("Shift+F9")
-       act.triggered.connect (lambda checked = False :
-                              self.run_cpp_file_cmm ("--iced"))
-       menu.addAction (act)
-
-       act = QAction ("Run C++ File using Cmm &LLVM IR", self)
-       act.setIcon (findIcon ("text-x-c++src"))
-       act.setShortcut ("Shift+F10")
-       act.triggered.connect (lambda checked = False :
-                              self.run_cpp_file_cmm ("--llvm"))
-       menu.addAction (act)
-
-       act = QAction ("Run &T File", self)
-       act.setIcon (findIcon ("text-x-script"))
-       act.setShortcut ("Shift+F11")
-       act.triggered.connect (self.run_t_file)
+       act = QAction ("Debug C++ File using &GDB", self)
+       act.setIcon (findIcon ("debug-step-into"))
+       act.triggered.connect (self.debug_cpp_gdb)
        menu.addAction (act)
 
        menu.addSeparator ()
@@ -170,7 +178,8 @@ class ViewWindow (MainWindow):
        # their tools/container-tools and tools/kube-tools scripts are
        # not part of this repository.)
 
-       # Code-tooling plugins (top-level &Grammar and &C-- menus).
+       # Code-tooling plugins (top-level &Grammar menu; cmm_plugin vklada
+       # sve polozky do menu Project).
        # Imports are lazy so a missing dependency in grm/cmm doesn't
        # crash the whole editor — the menu is just absent.
        try :
@@ -302,6 +311,46 @@ class ViewWindow (MainWindow):
           compiler = "g++" if fileName.endswith ((".cc", ".cpp", ".cxx")) else "gcc"
           binary   = self.outputBinary (fileName)
           self.runCommand (compiler + " " + options + " " + fileName + " -o " + binary + " && " + binary)
+
+   def runTerminal (self, cmd) :
+       """Run a command in a new terminal window (detached from the IDE).
+
+       The Info panel at the bottom is not suitable for an interactive
+       session (gdb), so the command gets its own terminal. The first
+       available emulator wins; mate-terminal -e takes the whole
+       command line as a single argument, konsole/gnome-terminal/xterm
+       take it as further argv."""
+       terminals = (
+          ("mate-terminal",  ["-e", "bash -c " + _shell_quote (cmd)]),
+          ("konsole",        ["-e", "bash", "-c", cmd]),
+          ("gnome-terminal", ["--", "bash", "-c", cmd]),
+          ("xterm",          ["-e", "bash", "-c", cmd]),
+       )
+       for name, args in terminals :
+           if shutil.which (name) != None :
+              subprocess.Popen ([name] + args, start_new_session = True)
+              print ("TERMINAL:", name, cmd)
+              return
+       print ("no terminal emulator found (mate-terminal, konsole, gnome-terminal, xterm)")
+
+   def debug_cpp_gdb (self) :
+       """Debug the current C/C++ file with gdb in a new terminal window.
+
+       The file is compiled with -g -O0 first; compilation and gdb run
+       both inside the new terminal (`compile && gdb`), so compiler
+       errors are visible there and gdb starts only after a successful
+       build."""
+       editor = self.getEditor ()
+       if editor != None :
+          self.checkModifiedOnDisk (editor)
+          fileName = editor.getFileName ()
+          options  = readEmbeddedOptions (fileName)   # from `// compile : ...`
+          compiler = "g++" if fileName.endswith ((".cc", ".cpp", ".cxx")) else "gcc"
+          binary   = self.outputBinary (fileName)
+          self.runTerminal ("mkdir -p " + os.path.dirname (binary) + " && " +
+                            compiler + " -g -O0 " + options + " " +
+                            fileName + " -o " + binary +
+                            " && gdb " + binary)
 
    def run_cpp_file_cmm (self, backend) :
        """Compile + run the current file with the C-- compiler.
