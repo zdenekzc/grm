@@ -618,7 +618,8 @@ class CParser (ToParser) :
           elif field.is_int :
              self.putLn ("prop.add_int (" + self.quote (name) + ", this." + name + ");")
           elif field.is_list :
-             self.putLn ("prop.add_unknown (" + self.quote (name) + ");")
+             # vala: pole je [] - properties ukazi pocet prvku
+             self.putLn ("prop.add_int (" + self.quote (name) + ", this." + name + ".length);")
           elif field.field_type in grammar.struct_dict :
              self.putLn ("prop.add_pointer (" + self.quote (name) + ", this." + name + ");")
           else :

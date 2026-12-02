@@ -32,11 +32,39 @@ private class SubItems : GLib.Object, TreeIfc {
     }
 }
 
+/* sbirac PropertyIfc: naplni tabulku properties z vygenerovanych
+   properties () metod uzlu */
+private class PropertyFiller : GLib.Object, PropertyIfc {
+    Gtk.ListStore store;
+    public PropertyFiller (Gtk.ListStore s) { store = s; }
+
+    void append (string name, string value) {
+        TreeIter iter;
+        store.append (out iter);
+        store.set (iter, 0, name, 1, value, -1);
+    }
+
+    public void add_int (string name, int value) { append (name, value.to_string ()); }
+    public void add_long_long (string name, int64 value) { append (name, value.to_string ()); }
+    public void add_unsigned_short (string name, ushort value) { append (name, value.to_string ()); }
+    public void add_unsigned_char (string name, uchar value) { append (name, value.to_string ()); }
+    public void add_bool (string name, bool value) { append (name, value ? "true" : "false"); }
+    public void add_string (string name, string value) { append (name, value); }
+    public void add_pointer (string name, CmmBasic value) {
+        append (name, value != null ? value.type_name () : "null");
+    }
+    public void add_unknown (string name) { append (name, "?"); }
+}
+
 public class ValaView : Gtk.Window
 {
     private Gtk.Notebook notebook;          // vpravo: zdroje + Parser output
     private Gtk.TreeView ast_tree;          // vlevo dole: strom AST
     private Gtk.TreeStore ast_store;
+    private CmmBasic [] ast_nodes;          // index -> uzel (properties)
+    private Gtk.TreeView prop_view;         // vpravo: tabulka properties
+    private Gtk.ListStore prop_store;
+    private Gtk.Label prop_title;
     private Gtk.TreeView class_tree;        // vlevo nahore: strom trid
     private Gtk.TreeStore class_store;
     private int output_page = -1;
@@ -69,10 +97,12 @@ public class ValaView : Gtk.Window
         class_tree.insert_column_with_attributes (-1, "Classes",
             new CellRendererText (), "text", 0, null);
 
-        ast_store = new TreeStore (1, typeof (string));
+        /* sloupec 1 = index uzlu v ast_nodes (properties po vyberu) */
+        ast_store = new TreeStore (2, typeof (string), typeof (int));
         ast_tree = new TreeView.with_model (ast_store);
         ast_tree.insert_column_with_attributes (-1, "AST",
             new CellRendererText (), "text", 0, null);
+        ast_tree.get_selection ().changed.connect (on_ast_selected);
 
         var class_scroll = new Gtk.ScrolledWindow (null, null);
         class_scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
@@ -95,11 +125,36 @@ public class ValaView : Gtk.Window
         notebook.hexpand = true;
         notebook.vexpand = true;
 
+        /* tabulka properties nejvice vpravo (vybrany uzel AST) */
+        prop_store = new Gtk.ListStore (2, typeof (string), typeof (string));
+        prop_view = new Gtk.TreeView.with_model (prop_store);
+        prop_view.insert_column_with_attributes (-1, "Property",
+            new CellRendererText (), "text", 0, null);
+        prop_view.insert_column_with_attributes (-1, "Value",
+            new CellRendererText (), "text", 1, null);
+        prop_title = new Gtk.Label ("");
+        prop_title.xalign = 0.0f;
+        var prop_scroll = new Gtk.ScrolledWindow (null, null);
+        prop_scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
+        prop_scroll.add (prop_view);
+        prop_scroll.hexpand = true;
+        prop_scroll.vexpand = true;
+        var prop_box = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
+        prop_box.pack_start (prop_title, false, false, 2);
+        prop_box.pack_start (prop_scroll, true, true, 0);
+
+        var right_paned = new Paned (Gtk.Orientation.HORIZONTAL);
+        right_paned.hexpand = true;
+        right_paned.vexpand = true;
+        right_paned.add1 (notebook);
+        right_paned.add2 (prop_box);
+        right_paned.position = 640;
+
         var paned = new Paned (Gtk.Orientation.HORIZONTAL);
         paned.hexpand = true;
         paned.vexpand = true;
         paned.add1 (tree_book);
-        paned.add2 (notebook);
+        paned.add2 (right_paned);
         paned.position = 300;
 
         var vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
@@ -238,12 +293,16 @@ public class ValaView : Gtk.Window
         if (tree != null) {
             class_store.clear ();
             ast_store.clear ();
+            ast_nodes = new CmmBasic [0];
             TreeIter root;
             ast_store.append (out root, null);
             ast_store.set (root, 0, tree.type_name (), -1);
+            ast_nodes += tree;
+            ast_store.set (root, 1, ast_nodes.length - 1, -1);
             fill_ast (root, tree, 0);
             walk_for_classes (null, tree, 0);
             class_tree.expand_all ();
+            fill_properties (tree);   // properties korene
         }
     }
 
@@ -272,10 +331,36 @@ public class ValaView : Gtk.Window
         node.subitems (sub);
         foreach (var e in sub.entries) {
             TreeIter iter;
+            ast_nodes += e.node;
             ast_store.append (out iter, parent);
             ast_store.set (iter, 0, e.name + ": " + e.node.type_name (), -1);
+            ast_store.set (iter, 1, ast_nodes.length - 1, -1);
             fill_ast (iter, e.node, depth + 1);
         }
+    }
+
+    /* ---------------------------------------------------------------- */
+    /* properties vybraneho uzlu (generovane properties () metody)      */
+
+    private void on_ast_selected () {
+        Gtk.TreeModel model;
+        Gtk.TreeIter iter;
+        if (! ast_tree.get_selection ().get_selected (out model, out iter))
+            return;
+        int inx;
+        model.get (iter, 1, out inx);
+        if (inx < 0 || inx >= ast_nodes.length)
+            return;
+        var node = ast_nodes [inx];
+        prop_title.label = node.type_name ();
+        prop_store.clear ();
+        node.properties (new PropertyFiller (prop_store));
+    }
+
+    private void fill_properties (CmmBasic node) {
+        prop_title.label = node.type_name ();
+        prop_store.clear ();
+        node.properties (new PropertyFiller (prop_store));
     }
 
     /* ---------------------------------------------------------------- */
