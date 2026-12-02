@@ -67,6 +67,8 @@ public class ValaView : Gtk.Window
     private Gtk.ListStore prop_store;
     private Gtk.Label prop_title;
     private Gtk.TextView parse_source_view;  // zdroj, ktery se parsuje (skok na radek)
+    private GLib.HashTable<string, Gtk.Widget> open_files;
+       // slovnik otevrenych souboru: absolutni cesta -> stranka notebooku
     private bool tree_fill = false;          // pri plneni stromu neskakat
     private Gtk.TreeView class_tree;        // vlevo nahore: strom trid
     private Gtk.TreeStore class_store;
@@ -172,6 +174,8 @@ public class ValaView : Gtk.Window
         item_parse.activate.connect (on_parse);
         item_quit.activate.connect (Gtk.main_quit);
         destroy.connect (Gtk.main_quit);
+
+        open_files = new GLib.HashTable<string, Gtk.Widget> (str_hash, str_equal);
     }
 
     /* ---------------------------------------------------------------- */
@@ -192,6 +196,16 @@ public class ValaView : Gtk.Window
         string path = file_name;
         if (!GLib.Path.is_absolute (path))
             path = GLib.Path.build_filename (project_root (), file_name);
+
+        /* jiz otevreny soubor: prepnout na jeho zalozku */
+        var existing = open_files.lookup (path);
+        if (existing != null) {
+            notebook.set_current_page (notebook.page_num (existing));
+            var scroll0 = existing as Gtk.Bin;
+            return (scroll0 != null ? scroll0.get_child () : existing)
+                   as Gtk.TextView;
+        }
+
         string text = "";
         try {
             uint8[] contents;
@@ -220,6 +234,7 @@ public class ValaView : Gtk.Window
         notebook.show_all ();
         notebook.set_current_page (notebook.page_num (scroll));
         view.set_data<string> ("path", path);   // cesta pro product.py
+        open_files.insert (path, scroll);
         return view;
     }
 
@@ -378,21 +393,7 @@ public class ValaView : Gtk.Window
             return;
         int line;
         class_store.get (iter, 1, out line);
-        if (line <= 0)
-            return;
-        var view = parse_source_view;
-        if (view == null)
-            return;
-        var scroll = view.get_parent () as Gtk.Widget;
-        if (scroll != null) {
-            int page = notebook.page_num (scroll);
-            if (page >= 0)
-                notebook.set_current_page (page);
-        }
-        Gtk.TextIter at;
-        view.buffer.get_iter_at_line (out at, line - 1);
-        view.buffer.place_cursor (at);
-        view.scroll_to_iter (at, 0.0, true, 0.0, 0.1);
+        jump_to_line (parse_source_view, line);
     }
 
     private void on_ast_activated (Gtk.TreePath path, Gtk.TreeViewColumn column) {
@@ -408,14 +409,9 @@ public class ValaView : Gtk.Window
         jump_to_node (ast_nodes [inx]);
     }
 
-    /* klik do AST stromu: skok na radek uzlu v parsovanem zdroji
-       (CmmBasic.src_line je jednobazovy; src_file > 0 jsou include
-       soubory - ty se oteviraji, az budou includes podporovany) */
-    private void jump_to_node (CmmBasic node) {
-        if (node.src_file != 0 || node.src_line <= 0)
-            return;
-        var view = parse_source_view;
-        if (view == null)
+    /* skok do zdrojoveho textu: zvyrazni radek a presune na nej kurzor */
+    private void jump_to_line (Gtk.TextView view, int line) {
+        if (view == null || line <= 0)
             return;
         var scroll = view.get_parent () as Gtk.Widget;
         if (scroll != null) {
@@ -423,10 +419,33 @@ public class ValaView : Gtk.Window
             if (page >= 0)
                 notebook.set_current_page (page);
         }
-        Gtk.TextIter iter;
-        view.buffer.get_iter_at_line (out iter, node.src_line - 1);
-        view.buffer.place_cursor (iter);
-        view.scroll_to_iter (iter, 0.0, true, 0.0, 0.1);
+
+        /* zvyrazneni: text tag s pozadim pres celou vysku radku
+           (tag je soucasti bufferu, vytvori se jednou na soubor) */
+        var tag = view.buffer.get_tag_table ().lookup ("jump");
+        if (tag == null)
+            tag = view.buffer.create_tag ("jump",
+                "background", "#fff3b0", "background-full-height", true);
+        Gtk.TextIter all0, all1;
+        view.buffer.get_bounds (out all0, out all1);
+        view.buffer.remove_tag (tag, all0, all1);   // stare zvyrazneni pryc
+
+        Gtk.TextIter start, end;
+        view.buffer.get_iter_at_line (out start, line - 1);
+        end = start;
+        end.forward_to_line_end ();
+        view.buffer.apply_tag (tag, start, end);
+        view.buffer.place_cursor (start);
+        view.scroll_to_iter (start, 0.0, true, 0.0, 0.1);
+    }
+
+    /* dvojklik v AST stromu: skok na radek uzlu v parsovanem zdroji
+       (CmmBasic.src_line je jednobazovy; src_file > 0 jsou include
+       soubory - ty se oteviraji, az budou includes podporovany) */
+    private void jump_to_node (CmmBasic node) {
+        if (node.src_file != 0 || node.src_line <= 0)
+            return;
+        jump_to_line (parse_source_view, node.src_line);
     }
 
     private void fill_properties (CmmBasic node) {
