@@ -77,26 +77,34 @@ public class ValaView : Gtk.Window
         var class_scroll = new Gtk.ScrolledWindow (null, null);
         class_scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
         class_scroll.add (class_tree);
+        class_scroll.vexpand = true;
 
         var ast_scroll = new Gtk.ScrolledWindow (null, null);
         ast_scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
         ast_scroll.add (ast_tree);
+        ast_scroll.vexpand = true;
 
         var tree_book = new Gtk.Notebook ();
+        tree_book.hexpand = true;
+        tree_book.vexpand = true;
         tree_book.append_page (class_scroll, new Label ("Classes"));
         tree_book.append_page (ast_scroll, new Label ("AST"));
 
         /* záložky zdroju + vystup vpravo */
         notebook = new Notebook ();
+        notebook.hexpand = true;
+        notebook.vexpand = true;
 
         var paned = new Paned (Gtk.Orientation.HORIZONTAL);
+        paned.hexpand = true;
+        paned.vexpand = true;
         paned.add1 (tree_book);
         paned.add2 (notebook);
         paned.position = 300;
 
         var vbox = new Gtk.Box (Gtk.Orientation.VERTICAL, 0);
-        vbox.add (menu_bar);
-        vbox.add (paned);
+        vbox.pack_start (menu_bar, false, false, 0);
+        vbox.pack_start (paned, true, true, 0);
         this.add (vbox);
 
         item_open.activate.connect (on_open);
@@ -111,13 +119,14 @@ public class ValaView : Gtk.Window
     /* ---------------------------------------------------------------- */
     /* zdrojove soubory v zalozkach                                     */
 
-    /* koren projektu: binarka je v <root>/lang/vala/view */
+    /* koren projektu: binarka je v <root>/lang/vala/view (4x dirname
+       od souboru binarky) */
     private string project_root () {
         var exe = GLib.FileUtils.read_link ("/proc/self/exe");
         if (exe == null)
             return ".";
         return GLib.Path.get_dirname (GLib.Path.get_dirname (
-               GLib.Path.get_dirname (exe)));
+               GLib.Path.get_dirname (GLib.Path.get_dirname (exe))));
     }
 
     private Gtk.TextView open_path (string file_name) {
@@ -143,6 +152,8 @@ public class ValaView : Gtk.Window
         var scroll = new Gtk.ScrolledWindow (null, null);
         scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
         scroll.add (view);
+        scroll.hexpand = true;
+        scroll.vexpand = true;
 
         string title = GLib.Path.get_basename (path);
         notebook.append_page (scroll, new Label (title));

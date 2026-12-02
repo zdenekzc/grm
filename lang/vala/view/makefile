@@ -23,8 +23,8 @@ build-pas: pas_parser.vala pas_product.vala
 	      pas_parser.vala pas_product.vala --pkg gtk+-3.0 \
 	      -o $(CURDIR)/vala-view-pas.bin
 
-pas_parser.vala pas_product.vala: ../../pas.g translate.sh
-	sh translate.sh
+pas_parser.vala pas_product.vala: ../../pas.g translate-pas.sh
+	sh translate-pas.sh
 
 run: build
 	./vala-view.bin
