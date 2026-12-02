@@ -21,9 +21,36 @@ class CmmBasic
    public:
       int src_file;
       int src_line;
-      int src_column;
+      int src_col;
 };
 #endif
+
+/* Interfaces of the generated parser's tree introspection (cparser.py:
+   properties ()/subitems () in every node). Implementations are optional -
+   the parser only declares the overrides. CmmBasic is defined either by
+   the grammar (cmm.g) or by the PARSER_BASIC_STUB below. */
+class CmmBasic;
+
+class TreeIfc
+{
+   public:
+      virtual void add (string name, CmmBasic * value) = 0;
+      virtual ~ TreeIfc () { }
+};
+
+class PropertyIfc
+{
+   public:
+      virtual void add_int (string name, int value) = 0;
+      virtual void add_long_long (string name, long long value) = 0;
+      virtual void add_unsigned_short (string name, unsigned short value) = 0;
+      virtual void add_unsigned_char (string name, unsigned char value) = 0;
+      virtual void add_bool (string name, bool value) = 0;
+      virtual void add_string (string name, string value) = 0;
+      virtual void add_pointer (string name, CmmBasic * value) = 0;
+      virtual void add_unknown (string name) = 0;
+      virtual ~ PropertyIfc () { }
+};
 
 class ParserLexer : public EnvInput
 {

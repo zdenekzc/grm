@@ -136,7 +136,44 @@ class ToPy (Output) :
            first = False
            self.send_expr (item)
 
-   # -----------------------------------------------------------------------
+   def send_call_params (self, expr) :
+       "argumenty volani + chybejici defaulty z deklarace funkce"
+       items = list (expr.param_list.items) if expr.param_list else [ ]
+       decl = getattr (getattr (expr, "left", None), "item_decl", None)
+       params = list (getattr (decl, "item_list", [ ])) if decl is not None else [ ]
+       # defaulty byvaji v deklaraci (definice je bez nich); hledej v tride
+       # a potom v globalnim rozsahu
+       if decl is not None and not any (getattr (p, "init", None) for p in params) :
+          name = getattr (decl, "item_name", "")
+          compiler = getattr (self, "compiler", None)
+          scopes = [ getattr (decl, "item_context", None) ]
+          if compiler is not None :
+             scopes.append (getattr (compiler, "global_scope", None))
+          for scope in scopes :
+             found = False
+             for other in getattr (scope, "item_list", [ ]) :
+                other_params = list (getattr (other, "item_list", [ ]))
+                if other is not decl and getattr (other, "item_name", "") == name \
+                      and getattr (other, "item_body", None) is None \
+                      and any (getattr (p, "init", None) for p in other_params) :
+                   params = other_params
+                   found = True
+                   break
+             if found :
+                break
+       while len (items) < len (params) :
+           param = params [len (items)]
+           init = getattr (param, "init", None)
+           if init is None :
+              break
+           inner = getattr (getattr (init, "value", None), "inner_expr", None)
+           if inner is None :
+              break
+           items.append (inner)
+       for inx in range (len (items)) :
+           if inx > 0 :
+              self.send (",")
+           self.send_expr (items [inx])
 
    def send_nested_stat (self, stat) :
        self.style_indent ()
@@ -218,12 +255,42 @@ class ToPy (Output) :
    def send_switch_stat (self, stat) :
        pass # !?
 
+   def send_break_stat (self, stat) :
+       self.addBlockItem ()
+       self.send ("break")
+       self.style_new_line ()
+
+   def send_continue_stat (self, stat) :
+       self.addBlockItem ()
+       self.send ("continue")
+       self.style_new_line ()
+
    def send_return_stat (self, stat) :
        self.addBlockItem ()
-       self.send ("return")
-       if stat.return_expr != None :
-          self.send_expr (stat.return_expr)
+       if getattr (self, "in_module_main", False) :
+          # telo main se emituje do "if __name__ == '__main__' :", kde
+          # "return" neni platny - ukoncime proces pres sys.exit
+          self.send ("sys.exit")
+          self.send ("(")
+          if stat.return_expr != None :
+             self.send_expr (stat.return_expr)
+          else :
+             self.send ("0")
+          self.send (")")
+       else :
+          self.send ("return")
+          if stat.return_expr != None :
+             self.send_expr (stat.return_expr)
        self.style_new_line ()
+
+   def is_endl_name (self, item) :
+       "endl i std::endl"
+       if item.kind == simpleName and item.id == "endl" :
+          return True
+       if item.kind == compoundName and item.right is not None \
+             and item.right.kind == simpleName and item.right.id == "endl" :
+          return True
+       return False
 
    def stream_io (self, stat) :
        done = False
@@ -236,41 +303,56 @@ class ToPy (Output) :
           while temp.kind == shlExpr :
              args.insert (0, temp.right)
              temp = temp.left;
-          if temp.kind == simpleName :
-             if temp.id == "cout" : # !?
-                done = True;
+          if temp.kind == simpleName and temp.id in ("cout", "cerr") :
+             done = True;
 
-                self.send ("print")
-                self.send ("(")
+             if temp.id == "cerr" :
+                # aby se stdout/cerr neprohodily pri presmerovani
+                self.addBlockItem ()
+                self.putLn ("sys.stdout.flush ()")
 
-                any = False
-                endl = False
-                for item in args :
-                    if item.kind == simpleName and item.id == "endl" :
-                       endl = True
-                    else :
-                       if any :
-                          self.send (",")
-                       any = True
-                       self.send_expr (item)
+             # builtins.print - program muze mit vlastni funkci print
+             self.send ("builtins.print")
+             self.send ("(")
 
+             any = False
+             endl = False
+             for item in args :
+                 if self.is_endl_name (item) :
+                    endl = True
+                 else :
+                    if any :
+                       self.send (",")
+                    any = True
+                    # _cout: bool jako 1/0, float jako C++ ostream (%g)
+                    self.send ("_cout")
+                    self.send ("(")
+                    self.send_expr (item)
+                    self.send (")")
+
+             if any :
+                self.send (",")
+             any = True
+             self.send ("sep")
+             self.send ("=")
+             self.send (quoteString (""))
+
+             if not endl :
                 if any :
                    self.send (",")
-                any = True
-                self.send ("sep")
+                self.send ("end")
                 self.send ("=")
                 self.send (quoteString (""))
 
-                if not endl :
-                   if any :
-                      self.send (",")
-                   self.send ("end")
-                   self.send ("=")
-                   self.send (quoteString (""))
+             if temp.id == "cerr" :
+                self.send (",")
+                self.send ("file")
+                self.send ("=")
+                self.send ("sys.stderr")
 
-                self.send (")")
-                self.putEol ()
-                self.addBlockItem ()
+             self.send (")")
+             self.putEol ()
+             self.addBlockItem ()
 
        return done
 
@@ -303,6 +385,62 @@ class ToPy (Output) :
            if not simple_item.method_implementation :
               if not simple_item.move_variable :
                  self.send_simple_item (simple_item)
+
+   assign_kinds = None
+
+   def global_assignments (self, func) :
+       "jmena globalnich promennych, do kterych telo funkce zapisuje"
+       assigned = set ()
+       params = set ()
+       locals_ = set ()
+       for p in getattr (func, "item_list", [ ]) :
+          params.add (getattr (p, "item_name", ""))
+       seen = set ()
+
+       def is_global (name, decl) :
+          if decl is None or name == "" or name in params or name in locals_ :
+             return False
+          if getattr (decl, "is_function", False) :
+             return False
+          return not isinstance (getattr (decl, "item_context", None), Class)
+
+       def walk (node) :
+          if node is None or not hasattr (node, "_fields_") :
+             return
+          key = id (node)
+          if key in seen :
+             return
+          seen.add (key)
+          kind = getattr (node, "kind", None)
+          if kind == simpleDecl :
+             for item in getattr (node, "items", [ ]) :
+                locals_.add (getattr (item, "item_name", ""))
+          if kind in (assignExpr, addAssignExpr, subAssignExpr, mulAssignExpr,
+                      divAssignExpr, modAssignExpr, andAssignExpr, orAssignExpr,
+                      xorAssignExpr, shlAssignExpr, shrAssignExpr) :
+             left = getattr (node, "left", None)
+             if getattr (left, "kind", None) == simpleName :
+                name = getattr (left, "id", "")
+                if is_global (name, getattr (left, "item_decl", None)) :
+                   assigned.add (name)
+          if kind in (incExpr, decExpr, postIncExpr, postDecExpr) :
+             target = getattr (node, "param", None)
+             if target is None :
+                target = getattr (node, "left", None)
+             if getattr (target, "kind", None) == simpleName :
+                name = getattr (target, "id", "")
+                if is_global (name, getattr (target, "item_decl", None)) :
+                   assigned.add (name)
+          for field in getattr (node, "_fields_", [ ]) :
+             value = getattr (node, field, None)
+             if isinstance (value, list) :
+                for child in value :
+                   walk (child)
+             else :
+                walk (value)
+
+       walk (getattr (func, "item_body", None))
+       return sorted (assigned)
 
    def send_simple_item (self, simple_item) :
        if not simple_item.is_function :
@@ -341,6 +479,9 @@ class ToPy (Output) :
                self.send (":")
                self.style_new_line ()
                self.style_indent ()
+               globals_ = self.global_assignments (func)
+               if globals_ :
+                  self.putLn ("global " + ", ".join (globals_))
                self.openBlock ()
                if func.is_constructor :
                   self.constructor_initializers (func.item_context, func)
@@ -474,7 +615,12 @@ class ToPy (Output) :
    def initialize_variable_with_value (self, var) :
        special = var.alt_init
 
-       if special == "<false>" :
+       if isinstance (var.item_type, ArrayType) :
+          # pole bez inicializatoru: [0] * N (lim je vyraz, typicky literál)
+          self.send ("[0] * (")
+          self.send_expr (var.item_type.lim)
+          self.send (")")
+       elif special == "<false>" :
           self.send ("False")
        elif special == "<char_zero>" :
           self.send ("0")
@@ -713,7 +859,18 @@ class ToPy (Output) :
        pass
 
    def send_enum_declaration (self, param) :
-       pass
+       "C-- enum -> modulove konstanty (Python nema scoped enum)"
+       value = 0
+       items = getattr (getattr (param, "enum_items", None), "items", [ ])
+       for item in items :
+          name = self.get_name (item.simp_name)
+          if item.init_value is not None :
+             v = self.get_expr_value (item.init_value)
+             if isinstance (v, int) :
+                value = v
+          self.putLn (name + " = " + str (value))
+          value = value + 1
+       self.style_empty_line ()
 
    def send_namespace_declaration (self, ns) :
        if self.ignore_skip or not ns.skip_code :
@@ -786,10 +943,62 @@ class ToPy (Output) :
           self.send_expr (expr.param)
           self.send ("]")
        if expr.kind == callExpr:
-          self.send_expr (expr.left)
-          self.send ("(")
-          self.send_expr_list (expr.param_list)
-          self.send (")")
+          left = expr.left
+          base_call = False
+          # Base::method () uvnitr tridy -> Base.method (self, ...)
+          if getattr (left, "kind", None) == compoundName \
+                and len (getattr (self, "class_stack", [ ])) != 0 :
+             cls_expr = getattr (left, "left", None)
+             cls = getattr (cls_expr, "item_decl", None)
+             if cls is not None and getattr (cls, "kind", None) == classDecl :
+                self.put_name (cls)
+                self.send (".")
+                self.send (getattr (getattr (left, "right", None), "id", ""))
+                self.send ("(self")
+                params = expr.param_list
+                if params is not None and len (params.items) > 0 :
+                   self.send (",")
+                   self.send_call_params (expr)
+                self.send (")")
+                base_call = True
+          decl = getattr (left, "item_decl", None)
+          member = False
+          if getattr (left, "kind", None) == simpleName :
+             name = getattr (left, "id", "")
+             if decl is not None and getattr (decl, "is_function", False) \
+                   and isinstance (getattr (decl, "item_context", None), Class) :
+                member = True
+             elif decl is None :
+                # nevyresene jmeno (zdedena metoda): hledej v tride a bazich
+                def has_member (cls, seen) :
+                   if cls is None or id (cls) in seen :
+                      return False
+                   seen.add (id (cls))
+                   for m in getattr (cls, "item_list", [ ]) :
+                      if getattr (m, "item_name", "") == name and getattr (m, "is_function", False) :
+                         return True
+                   for base in getattr (cls, "base_classes", [ ]) :
+                      if has_member (base, seen) :
+                         return True
+                   return False
+                for cls in reversed (getattr (self, "class_stack", [ ])) :
+                   if has_member (cls, set ()) :
+                      member = True
+                      break
+          if not base_call :
+             if member and len (getattr (self, "class_stack", [ ])) != 0 :
+                # volani metody bez this-> uvnitr tridy -> self.metoda
+                self.send ("self")
+                self.send (".")
+                if decl is not None :
+                   self.put_name (decl)
+                else :
+                   self.send (getattr (left, "id", ""))
+             else :
+                self.send_expr (left)
+             self.send ("(")
+             self.send_call_params (expr)
+             self.send (")")
        if expr.kind == fieldExpr:
           self.send_expr (expr.left)
           self.put_dot ()
@@ -874,8 +1083,15 @@ class ToPy (Output) :
           self.send ("*")
           self.send_expr (expr.right)
        if expr.kind == divExpr :
+          t = getattr (expr, 'item_type', None)
+          if t is not None :
+             is_float = (getattr (t, 'type_double', False)
+                         or getattr (t, 'type_float', False))
+          else :
+             is_float = isinstance (getattr (expr, 'item_value', None), float)
           self.send_expr (expr.left)
-          self.send ("/")
+          # C-- deleni na celocislenych operandech je celociselne
+          self.send ("/" if is_float else "//")
           self.send_expr (expr.right)
        if expr.kind == modExpr :
           self.send_expr (expr.left)
@@ -1713,6 +1929,11 @@ class ToQtPy (ToInitPy) :
           field_name = expr.left.field_name
           field = field_name.id
 
+          # C-- string -> Python str: c_str ()/toStdString () jsou identita
+          if field in ("c_str", "toStdString", "toUtf8") and cnt == 0 :
+             self.send_expr (target)
+             done = True
+
           type_name = self.get_foreign_type (target)
           subst = ""
           # expr.see_type_name = type_name
@@ -1737,6 +1958,10 @@ class ToQtPy (ToInitPy) :
                 subst = "find"
 
           if string_type :
+             if field in ("c_str", "toStdString", "toUtf8") and cnt == 0 :
+                # char * / std::string v Pythonu = str
+                self.send_expr (target)
+                done = True
              if field == "toLatin1" and cnt == 0 :
                 self.send ("bytes")
                 self.send ("(")
@@ -2028,7 +2253,9 @@ class ToQtPy (ToInitPy) :
           if param.items[0].item_qual == "main" :
              self.putLn ("if __name__ == '__main__' :")
              self.style_indent ()
+             self.in_module_main = True
              self.send_compound_stat (param.body)
+             self.in_module_main = False
              self.style_unindent ()
              self.style_empty_line ()
              done = True
@@ -2042,6 +2269,50 @@ class ToQtPy (ToInitPy) :
        self.putLn ("from __future__ import print_function")
        self.putLn ("")
        self.putLn ("import sys")
+       self.putLn ("try :")
+       self.style_indent ()
+       self.putLn ("import builtins")
+       self.style_unindent ()
+       self.putLn ("except ImportError :")
+       self.style_indent ()
+       self.putLn ("import __builtin__ as builtins")
+       self.style_unindent ()
+       self.putLn ("import time as _time, random as _random")
+       self.putLn ("")
+       self.putLn ("def printf (fmt, *args) :")
+       self.style_indent ()
+       self.putLn ("for c in ('ld', 'lu', 'lld', 'llu', 'u', 'zu') :")
+       self.style_indent ()
+       self.putLn ("fmt = fmt.replace ('%' + c, '%d')")
+       self.style_unindent ()
+       self.putLn ("sys.stdout.write (fmt % args)")
+       self.style_unindent ()
+       self.putLn ("")
+       self.putLn ("def srand (seed) :")
+       self.style_indent ()
+       self.putLn ("_random.seed (seed)")
+       self.style_unindent ()
+       self.putLn ("def rand () :")
+       self.style_indent ()
+       self.putLn ("return _random.randint (0, 2 ** 31 - 1)")
+       self.style_unindent ()
+       self.putLn ("def time (arg) :")
+       self.style_indent ()
+       self.putLn ("return int (_time.time ())")
+       self.style_unindent ()
+       self.putLn ("")
+       self.putLn ("def _cout (value) :")
+       self.style_indent ()
+       self.putLn ("if isinstance (value, bool) :")
+       self.style_indent ()
+       self.putLn ("return int (value)") # C++ stream: bool jako 1/0
+       self.style_unindent ()
+       self.putLn ("if isinstance (value, float) :")
+       self.style_indent ()
+       self.putLn ("return ('%g' % value)") # C++ ostream: 6 platnych cislic
+       self.style_unindent ()
+       self.putLn ("return value")
+       self.style_unindent ()
        self.putLn ("")
 
        if use_pyside6 :

@@ -32,7 +32,7 @@ class ToParser (CodeOutput) :
    def printKeywordItem (self, dictionary, inx, name) :
        self.incIndent ()
        if len (dictionary) == 0 :
-          self.putLn ("self.token = " + "self.keyword_" + name )
+          self.putLn ("self.token = " + "self.KEYWORD_" + name )
        else :
           self.printKeywordDictionary (dictionary, inx+1, name)
        self.decIndent ()
@@ -65,36 +65,13 @@ class ToParser (CodeOutput) :
                self.printKeywordItem (dictionary[c], inx, name+c)
 
    def selectKeywords (self, grammar) :
+       if len (grammar.keyword_dict) == 0 :
+          return
+
+       # klícová slova pres dictionary; pri nenalezeni zustava IDENT
        self.putLn ("def lookupKeyword (self) :")
        self.incIndent ()
-       self.putLn ("s = self.tokenText")
-       self.putLn ("n = len (s)")
-
-       lim = 0
-       for name in grammar.keyword_dict :
-           n = len (name)
-           if n > lim :
-              lim = n
-
-       size = 1
-       first_item = True
-       while size <= lim :
-          tree = { }
-          for name in grammar.keyword_dict :
-              if len (name) == size :
-                 self.addToDictionary (tree, name)
-          if len (tree) != 0 :
-             if first_item :
-                cmd = "if"
-                first_item = False
-             else :
-                cmd = "elif"
-             self.putLn (cmd + " n == " + str (size) + " :")
-             self.incIndent ()
-             self.printKeywordDictionary (tree, 0, "")
-             self.decIndent ()
-          size = size + 1
-
+       self.putLn ("self.token = self.keyword_dict.get (self.tokenText, self.IDENT)")
        self.decIndent ()
        self.putLn ()
 
@@ -339,8 +316,20 @@ class ToParser (CodeOutput) :
                  self.putLn ("self." + symbol.ident + " = " + str (symbol.inx) + " # " + symbol.text)
               else :
                  self.putLn ("# " + symbol.text + " " + str (symbol.inx))
+           elif symbol.ident != "" :
+              # NONE, IDENT, NUMBER, ... jako v gram (drive jen komentar)
+              self.putLn ("self." + symbol.ident + " = " + str (symbol.inx))
            else :
-              self.putLn ("# " + symbol.ident + " = " + str (symbol.inx))
+              self.putLn ("# " + str (symbol.inx))
+
+       if len (grammar.keyword_dict) > 0 :
+           # klícová slova pres dictionary (jako gram)
+           self.putLn ("self.keyword_dict = {")
+           self.incIndent ()
+           for name in sorted (grammar.keyword_dict) :
+              self.putLn ('"' + name + '" : self.KEYWORD_' + name + ',')
+           self.decIndent ()
+           self.putLn ("}")
 
    def convertTerminals (self, grammar) :
        self.putLn ("def tokenToString (self, value) :")
@@ -360,7 +349,7 @@ class ToParser (CodeOutput) :
        self.incIndent ()
        self.putLn ("item.src_file = self.tokenFileInx") # !?
        self.putLn ("item.src_line = self.tokenLineNum")
-       self.putLn ("item.src_column = self.tokenColNum")
+       self.putLn ("item.src_col = self.tokenColNum")
        self.putLn ("item.src_pos = self.tokenByteOfs")
        self.putLn ("item.src_end = self.charByteOfs")
        # self.putLn ("item.src_step = self.tokenStepNum")
@@ -957,7 +946,8 @@ class ToParser (CodeOutput) :
           if item.variable != "" :
              self.put ("result." + item.variable + " = ")
 
-          func = symbol.ident
+          # jmeno pravidla (identifier, number, ...), ne IDENT/NUMBER
+          func = item.multiterminal_name
           if func.endswith ("_number") :
              func = func [ : -7 ]
           if func.endswith ("_literal") :
@@ -1028,14 +1018,7 @@ class ToParser (CodeOutput) :
        self.putLn ()
 
        for m in grammar.method_list :
-          # Metoda deklarovaná v gramatice bez parametru ({ m () }?,
-          # { m }?) se volá bez argumentu (condition () níže) — i její
-          # deklarace musí být bez item. Metody predicate_on_choose se
-          # naopak volají s result, takže item potřebují, i když je
-          # jejich param_type prázdný.
-          choose_predicates = grammar.predicate_on_choose.values ()
-          if m.no_param or (m.is_bool and m.param_type == "" and
-                            m.method_name not in choose_predicates) :
+          if m.no_param :
              self.putLn ("def " +  m.method_name + " (self) :")
           else :
              self.putLn ("def " +  m.method_name + " (self, item) :")

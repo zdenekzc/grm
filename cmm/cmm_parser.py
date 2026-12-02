@@ -9,9 +9,9 @@ class Parser (Lexer) :
       return result
 
    def parse_global_variant (self) :
-      if self.token == self.identifier :
+      if self.token == self.IDENT :
          result = self.parse_simple_name ()
-      elif self.token == self.keyword_operator :
+      elif self.token == self.KEYWORD_operator :
          result = self.parse_special_function ()
       else :
          self.error ("Unexpected token")
@@ -27,9 +27,9 @@ class Parser (Lexer) :
    def parse_base_variant (self) :
       if self.token == self.SCOPE :
          result = self.parse_global_name ()
-      elif self.token == self.identifier :
+      elif self.token == self.IDENT :
          result = self.parse_simple_name ()
-      elif self.token == self.keyword_operator :
+      elif self.token == self.KEYWORD_operator :
          result = self.parse_special_function ()
       else :
          self.error ("Unexpected token")
@@ -48,9 +48,9 @@ class Parser (Lexer) :
       return result
 
    def parse_cont_variant (self) :
-      if self.token == self.identifier :
+      if self.token == self.IDENT :
          result = self.parse_simple_name ()
-      elif self.token == self.keyword_operator :
+      elif self.token == self.KEYWORD_operator :
          result = self.parse_special_function ()
       elif self.token == self.BIT_NOT :
          result = self.parse_destructor_name ()
@@ -109,17 +109,17 @@ class Parser (Lexer) :
       return result
 
    def parse_primary_expr (self) :
-      if self.token == self.identifier or self.token == self.SCOPE or self.token == self.keyword_operator :
+      if self.token == self.IDENT or self.token == self.SCOPE or self.token == self.KEYWORD_operator :
          result = self.parse_ident_expr ()
-      elif self.token == self.number :
+      elif self.token == self.NUMBER :
          result = self.parse_int_value ()
-      elif self.token == self.real_number :
+      elif self.token == self.REAL_NUMBER :
          result = self.parse_real_value ()
-      elif self.token == self.character_literal :
+      elif self.token == self.CHAR_LITERAL :
          result = self.parse_char_value ()
-      elif self.token == self.string_literal :
+      elif self.token == self.STRING_LITERAL :
          result = self.parse_string_value ()
-      elif self.token == self.keyword_this :
+      elif self.token == self.KEYWORD_this :
          result = self.parse_this_expr ()
       elif self.token == self.LBRACKET :
          result = self.parse_lambda_expr ()
@@ -159,7 +159,7 @@ class Parser (Lexer) :
       result = CmmStringValue ()
       self.storeLocation (result)
       result.value = self.readString ()
-      while self.token == self.string_literal :
+      while self.token == self.STRING_LITERAL :
          result.items.append (self.parse_string_value_cont ())
       self.on_string_value (result)
       return result
@@ -173,7 +173,7 @@ class Parser (Lexer) :
    def parse_this_expr (self) :
       result = CmmThisExpr ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_this)
+      self.checkToken (self.KEYWORD_this)
       self.on_this_expr (result)
       return result
 
@@ -198,21 +198,21 @@ class Parser (Lexer) :
       return result
 
    def parse_postfix_start (self) :
-      if self.token == self.identifier and self.is_signal_slot () :
+      if self.token == self.IDENT and self.is_signal_slot () :
          result = self.parse_signal_slot_expr ()
       elif self.set_0 & 1 << self.token :
          result = self.parse_primary_expr ()
       elif self.set_1 & 1 << self.token :
          result = self.parse_modern_cast_expr ()
-      elif self.token == self.keyword_typeid :
+      elif self.token == self.KEYWORD_typeid :
          result = self.parse_typeid_expr ()
-      elif self.token == self.keyword_typename :
+      elif self.token == self.KEYWORD_typename :
          result = self.parse_type_name ()
       elif self.set_2 & 1 << self.token :
          result = self.parse_type_specifier ()
-      elif self.token == self.keyword_const :
+      elif self.token == self.KEYWORD_const :
          result = self.parse_const_specifier ()
-      elif self.token == self.keyword_volatile :
+      elif self.token == self.KEYWORD_volatile :
          result = self.parse_volatile_specifier ()
       elif self.set_3 & 1 << self.token :
          result = self.parse_decl_specifier ()
@@ -236,17 +236,17 @@ class Parser (Lexer) :
    def parse_modern_cast_expr (self) :
       result = CmmModernCastExpr ()
       self.storeLocation (result)
-      if self.token == self.keyword_dynamic_cast :
-         self.checkToken (self.keyword_dynamic_cast)
+      if self.token == self.KEYWORD_dynamic_cast :
+         self.checkToken (self.KEYWORD_dynamic_cast)
          result.cast_kind = dynamicCast
-      elif self.token == self.keyword_static_cast :
-         self.checkToken (self.keyword_static_cast)
+      elif self.token == self.KEYWORD_static_cast :
+         self.checkToken (self.KEYWORD_static_cast)
          result.cast_kind = staticCast
-      elif self.token == self.keyword_const_cast :
-         self.checkToken (self.keyword_const_cast)
+      elif self.token == self.KEYWORD_const_cast :
+         self.checkToken (self.KEYWORD_const_cast)
          result.cast_kind = constCast
-      elif self.token == self.keyword_reinterpret_cast :
-         self.checkToken (self.keyword_reinterpret_cast)
+      elif self.token == self.KEYWORD_reinterpret_cast :
+         self.checkToken (self.KEYWORD_reinterpret_cast)
          result.cast_kind = reinterpreterCast
       else :
          self.error ("Unexpected token")
@@ -262,7 +262,7 @@ class Parser (Lexer) :
    def parse_typeid_expr (self) :
       result = CmmTypeIdExpr ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_typeid)
+      self.checkToken (self.KEYWORD_typeid)
       self.checkToken (self.LPAREN)
       result.value = self.parse_expr ()
       self.checkToken (self.RPAREN)
@@ -372,13 +372,13 @@ class Parser (Lexer) :
          result = self.parse_bit_not_expr ()
       elif self.token == self.LOG_NOT :
          result = self.parse_log_not_expr ()
-      elif self.token == self.keyword_sizeof :
+      elif self.token == self.KEYWORD_sizeof :
          result = self.parse_sizeof_expr ()
-      elif self.token == self.keyword_new :
+      elif self.token == self.KEYWORD_new :
          result = self.parse_allocation_expr ()
-      elif self.token == self.keyword_delete :
+      elif self.token == self.KEYWORD_delete :
          result = self.parse_deallocation_expr ()
-      elif self.token == self.keyword_throw :
+      elif self.token == self.KEYWORD_throw :
          result = self.parse_throw_expr ()
       else :
          self.error ("Unexpected token")
@@ -452,7 +452,7 @@ class Parser (Lexer) :
    def parse_sizeof_expr (self) :
       result = CmmSizeofExpr ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_sizeof)
+      self.checkToken (self.KEYWORD_sizeof)
       result.value = self.parse_unary_expr ()
       self.on_sizeof_expr (result)
       return result
@@ -460,7 +460,7 @@ class Parser (Lexer) :
    def parse_allocation_expr (self) :
       result = CmmNewExpr ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_new)
+      self.checkToken (self.KEYWORD_new)
       if self.set_7 & 1 << self.token :
          result.type1 = self.parse_new_type_id ()
       elif self.token == self.LPAREN :
@@ -496,7 +496,7 @@ class Parser (Lexer) :
    def parse_deallocation_expr (self) :
       result = CmmDeleteExpr ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_delete)
+      self.checkToken (self.KEYWORD_delete)
       if self.token == self.LBRACKET :
          self.checkToken (self.LBRACKET)
          self.checkToken (self.RBRACKET)
@@ -540,7 +540,7 @@ class Parser (Lexer) :
    def parse_multiplicative_expr (self) :
       result = self.parse_pm_expr ()
       if self.is_binary_expression (result) :
-         while self.token == self.STAR or self.token == self.SLASH or self.token == self.MOD or self.token == self.identifier and self.is_mul () :
+         while self.token == self.STAR or self.token == self.SLASH or self.token == self.MOD or self.token == self.IDENT and self.is_mul () :
             store = result
             result = CmmMulExpr ()
             self.storeLocation (result)
@@ -554,7 +554,7 @@ class Parser (Lexer) :
             elif self.token == self.MOD :
                self.checkToken (self.MOD)
                result.kind = modExpr
-            elif self.token == self.identifier and self.is_mul () :
+            elif self.token == self.IDENT and self.is_mul () :
                result.kind = customMulExpr
                result.custom_mul = self.readIdentifier ()
             else :
@@ -566,7 +566,7 @@ class Parser (Lexer) :
    def parse_additive_expr (self) :
       result = self.parse_multiplicative_expr ()
       if self.is_binary_expression (result) :
-         while self.token == self.PLUS or self.token == self.MINUS or self.token == self.identifier and self.is_add () :
+         while self.token == self.PLUS or self.token == self.MINUS or self.token == self.IDENT and self.is_add () :
             store = result
             result = CmmAddExpr ()
             self.storeLocation (result)
@@ -577,7 +577,7 @@ class Parser (Lexer) :
             elif self.token == self.MINUS :
                self.checkToken (self.MINUS)
                result.kind = subExpr
-            elif self.token == self.identifier and self.is_add () :
+            elif self.token == self.IDENT and self.is_add () :
                result.kind = customAddExpr
                result.custom_add = self.readIdentifier ()
             else :
@@ -808,29 +808,29 @@ class Parser (Lexer) :
          result = self.parse_empty_stat ()
       elif self.token == self.LBRACE :
          result = self.parse_compound_stat ()
-      elif self.token == self.keyword_if :
+      elif self.token == self.KEYWORD_if :
          result = self.parse_if_stat ()
-      elif self.token == self.keyword_while :
+      elif self.token == self.KEYWORD_while :
          result = self.parse_while_stat ()
-      elif self.token == self.keyword_do :
+      elif self.token == self.KEYWORD_do :
          result = self.parse_do_stat ()
-      elif self.token == self.keyword_for :
+      elif self.token == self.KEYWORD_for :
          result = self.parse_for_stat ()
-      elif self.token == self.keyword_switch :
+      elif self.token == self.KEYWORD_switch :
          result = self.parse_switch_stat ()
-      elif self.token == self.keyword_case :
+      elif self.token == self.KEYWORD_case :
          result = self.parse_case_stat ()
-      elif self.token == self.keyword_default :
+      elif self.token == self.KEYWORD_default :
          result = self.parse_default_stat ()
-      elif self.token == self.keyword_break :
+      elif self.token == self.KEYWORD_break :
          result = self.parse_break_stat ()
-      elif self.token == self.keyword_continue :
+      elif self.token == self.KEYWORD_continue :
          result = self.parse_continue_stat ()
-      elif self.token == self.keyword_return :
+      elif self.token == self.KEYWORD_return :
          result = self.parse_return_stat ()
-      elif self.token == self.keyword_goto :
+      elif self.token == self.KEYWORD_goto :
          result = self.parse_goto_stat ()
-      elif self.token == self.keyword_try :
+      elif self.token == self.KEYWORD_try :
          result = self.parse_try_stat ()
       else :
          self.error ("Unexpected token")
@@ -865,14 +865,14 @@ class Parser (Lexer) :
    def parse_if_stat (self) :
       result = CmmIfStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_if)
+      self.checkToken (self.KEYWORD_if)
       self.checkToken (self.LPAREN)
       result.cond = self.parse_condition ()
       self.checkToken (self.RPAREN)
       self.on_open_if_statement (result)
       result.then_stat = self.parse_nested_stat ()
-      if self.token == self.keyword_else :
-         self.checkToken (self.keyword_else)
+      if self.token == self.KEYWORD_else :
+         self.checkToken (self.KEYWORD_else)
          result.else_stat = self.parse_tail_stat ()
       self.on_close_if_statement (result)
       return result
@@ -880,7 +880,7 @@ class Parser (Lexer) :
    def parse_while_stat (self) :
       result = CmmWhileStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_while)
+      self.checkToken (self.KEYWORD_while)
       self.checkToken (self.LPAREN)
       result.cond = self.parse_condition ()
       self.checkToken (self.RPAREN)
@@ -892,9 +892,9 @@ class Parser (Lexer) :
    def parse_do_stat (self) :
       result = CmmDoStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_do)
+      self.checkToken (self.KEYWORD_do)
       result.body = self.parse_nested_stat ()
-      self.checkToken (self.keyword_while)
+      self.checkToken (self.KEYWORD_while)
       self.checkToken (self.LPAREN)
       result.cond_expr = self.parse_expr ()
       self.checkToken (self.RPAREN)
@@ -904,7 +904,7 @@ class Parser (Lexer) :
    def parse_for_stat (self) :
       result = CmmForStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_for)
+      self.checkToken (self.KEYWORD_for)
       self.checkToken (self.LPAREN)
       if self.set_5 & 1 << self.token :
          result.from_expr = self.parse_condition ()
@@ -929,7 +929,7 @@ class Parser (Lexer) :
    def parse_switch_stat (self) :
       result = CmmSwitchStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_switch)
+      self.checkToken (self.KEYWORD_switch)
       self.checkToken (self.LPAREN)
       result.cond = self.parse_condition ()
       self.checkToken (self.RPAREN)
@@ -941,7 +941,7 @@ class Parser (Lexer) :
    def parse_case_stat (self) :
       result = CmmCaseStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_case)
+      self.checkToken (self.KEYWORD_case)
       result.case_expr = self.parse_expr ()
       self.checkToken (self.COLON)
       result.body = self.parse_nested_stat ()
@@ -950,7 +950,7 @@ class Parser (Lexer) :
    def parse_default_stat (self) :
       result = CmmDefaultStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_default)
+      self.checkToken (self.KEYWORD_default)
       self.checkToken (self.COLON)
       result.body = self.parse_nested_stat ()
       return result
@@ -958,21 +958,21 @@ class Parser (Lexer) :
    def parse_break_stat (self) :
       result = CmmBreakStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_break)
+      self.checkToken (self.KEYWORD_break)
       self.checkToken (self.SEMICOLON)
       return result
 
    def parse_continue_stat (self) :
       result = CmmContinueStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_continue)
+      self.checkToken (self.KEYWORD_continue)
       self.checkToken (self.SEMICOLON)
       return result
 
    def parse_return_stat (self) :
       result = CmmReturnStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_return)
+      self.checkToken (self.KEYWORD_return)
       if self.set_5 & 1 << self.token :
          result.return_expr = self.parse_expr ()
       self.checkToken (self.SEMICOLON)
@@ -981,7 +981,7 @@ class Parser (Lexer) :
    def parse_goto_stat (self) :
       result = CmmGotoStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_goto)
+      self.checkToken (self.KEYWORD_goto)
       result.goto_lab = self.readIdentifier ()
       self.checkToken (self.SEMICOLON)
       return result
@@ -1018,23 +1018,23 @@ class Parser (Lexer) :
    def parse_decl_specifier (self) :
       result = CmmDeclSpec ()
       self.storeLocation (result)
-      if self.token == self.keyword_inline :
-         self.checkToken (self.keyword_inline)
+      if self.token == self.KEYWORD_inline :
+         self.checkToken (self.KEYWORD_inline)
          result.a_inline = True
-      elif self.token == self.keyword_virtual :
-         self.checkToken (self.keyword_virtual)
+      elif self.token == self.KEYWORD_virtual :
+         self.checkToken (self.KEYWORD_virtual)
          result.a_virtual = True
-      elif self.token == self.keyword_explicit :
-         self.checkToken (self.keyword_explicit)
+      elif self.token == self.KEYWORD_explicit :
+         self.checkToken (self.KEYWORD_explicit)
          result.a_explicit = True
-      elif self.token == self.keyword_mutable :
-         self.checkToken (self.keyword_mutable)
+      elif self.token == self.KEYWORD_mutable :
+         self.checkToken (self.KEYWORD_mutable)
          result.a_mutable = True
-      elif self.token == self.keyword_static :
-         self.checkToken (self.keyword_static)
+      elif self.token == self.KEYWORD_static :
+         self.checkToken (self.KEYWORD_static)
          result.a_static = True
-      elif self.token == self.keyword_register :
-         self.checkToken (self.keyword_register)
+      elif self.token == self.KEYWORD_register :
+         self.checkToken (self.KEYWORD_register)
          result.a_register = True
       else :
          self.error ("Unexpected token")
@@ -1049,7 +1049,7 @@ class Parser (Lexer) :
    def parse_const_specifier (self) :
       result = CmmConstSpecifier ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_const)
+      self.checkToken (self.KEYWORD_const)
       result.param = self.parse_type_specifiers ()
       self.on_const_specifier (result)
       return result
@@ -1057,7 +1057,7 @@ class Parser (Lexer) :
    def parse_volatile_specifier (self) :
       result = CmmVolatileSpecifier ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_volatile)
+      self.checkToken (self.KEYWORD_volatile)
       result.param = self.parse_type_specifiers ()
       self.on_volatile_specifier (result)
       return result
@@ -1065,50 +1065,50 @@ class Parser (Lexer) :
    def parse_type_specifier (self) :
       result = CmmTypeSpec ()
       self.storeLocation (result)
-      if self.token == self.keyword_signed or self.token == self.keyword_unsigned :
-         if self.token == self.keyword_signed :
-            self.checkToken (self.keyword_signed)
+      if self.token == self.KEYWORD_signed or self.token == self.KEYWORD_unsigned :
+         if self.token == self.KEYWORD_signed :
+            self.checkToken (self.KEYWORD_signed)
             result.a_signed = True
-         elif self.token == self.keyword_unsigned :
-            self.checkToken (self.keyword_unsigned)
+         elif self.token == self.KEYWORD_unsigned :
+            self.checkToken (self.KEYWORD_unsigned)
             result.a_unsigned = True
          else :
             self.error ("Unexpected token")
-      if self.token == self.keyword_short :
-         self.checkToken (self.keyword_short)
+      if self.token == self.KEYWORD_short :
+         self.checkToken (self.KEYWORD_short)
          result.a_short = True
-      elif self.token == self.keyword_long :
-         self.checkToken (self.keyword_long)
+      elif self.token == self.KEYWORD_long :
+         self.checkToken (self.KEYWORD_long)
          result.a_long = True
-         if self.token == self.keyword_long or self.token == self.keyword_double :
-            if self.token == self.keyword_long :
-               self.checkToken (self.keyword_long)
+         if self.token == self.KEYWORD_long or self.token == self.KEYWORD_double :
+            if self.token == self.KEYWORD_long :
+               self.checkToken (self.KEYWORD_long)
                result.a_long_long = True
-            elif self.token == self.keyword_double :
-               self.checkToken (self.keyword_double)
+            elif self.token == self.KEYWORD_double :
+               self.checkToken (self.KEYWORD_double)
                result.a_long_double = True
             else :
                self.error ("Unexpected token")
-      elif self.token == self.keyword_bool :
-         self.checkToken (self.keyword_bool)
+      elif self.token == self.KEYWORD_bool :
+         self.checkToken (self.KEYWORD_bool)
          result.a_bool = True
-      elif self.token == self.keyword_char :
-         self.checkToken (self.keyword_char)
+      elif self.token == self.KEYWORD_char :
+         self.checkToken (self.KEYWORD_char)
          result.a_char = True
-      elif self.token == self.keyword_wchar_t :
-         self.checkToken (self.keyword_wchar_t)
+      elif self.token == self.KEYWORD_wchar_t :
+         self.checkToken (self.KEYWORD_wchar_t)
          result.a_wchar = True
-      elif self.token == self.keyword_int :
-         self.checkToken (self.keyword_int)
+      elif self.token == self.KEYWORD_int :
+         self.checkToken (self.KEYWORD_int)
          result.a_int = True
-      elif self.token == self.keyword_float :
-         self.checkToken (self.keyword_float)
+      elif self.token == self.KEYWORD_float :
+         self.checkToken (self.KEYWORD_float)
          result.a_float = True
-      elif self.token == self.keyword_double :
-         self.checkToken (self.keyword_double)
+      elif self.token == self.KEYWORD_double :
+         self.checkToken (self.KEYWORD_double)
          result.a_double = True
-      elif self.token == self.keyword_void :
-         self.checkToken (self.keyword_void)
+      elif self.token == self.KEYWORD_void :
+         self.checkToken (self.KEYWORD_void)
          result.a_void = True
       else :
          self.error ("Unexpected token")
@@ -1118,21 +1118,21 @@ class Parser (Lexer) :
    def parse_type_name (self) :
       result = CmmTypeName ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_typename)
+      self.checkToken (self.KEYWORD_typename)
       result.qual_name = self.parse_qualified_name ()
       self.on_type_name (result)
       return result
 
    def parse_type_specifiers (self) :
-      if self.token == self.identifier or self.token == self.SCOPE or self.token == self.keyword_operator :
+      if self.token == self.IDENT or self.token == self.SCOPE or self.token == self.KEYWORD_operator :
          result = self.parse_ident_expr ()
-      elif self.token == self.keyword_typename :
+      elif self.token == self.KEYWORD_typename :
          result = self.parse_type_name ()
       elif self.set_2 & 1 << self.token :
          result = self.parse_type_specifier ()
-      elif self.token == self.keyword_const :
+      elif self.token == self.KEYWORD_const :
          result = self.parse_const_specifier ()
-      elif self.token == self.keyword_volatile :
+      elif self.token == self.KEYWORD_volatile :
          result = self.parse_volatile_specifier ()
       elif self.set_3 & 1 << self.token :
          result = self.parse_decl_specifier ()
@@ -1159,12 +1159,12 @@ class Parser (Lexer) :
    def parse_cv_specifier_list (self) :
       result = CmmCvSpecifier ()
       self.storeLocation (result)
-      while self.token == self.keyword_const or self.token == self.keyword_volatile :
-         if self.token == self.keyword_const :
-            self.checkToken (self.keyword_const)
+      while self.token == self.KEYWORD_const or self.token == self.KEYWORD_volatile :
+         if self.token == self.KEYWORD_const :
+            self.checkToken (self.KEYWORD_const)
             result.cv_const = True
-         elif self.token == self.keyword_volatile :
-            self.checkToken (self.keyword_volatile)
+         elif self.token == self.KEYWORD_volatile :
+            self.checkToken (self.KEYWORD_volatile)
             result.cv_volatile = True
          else :
             self.error ("Unexpected token")
@@ -1206,18 +1206,18 @@ class Parser (Lexer) :
       self.checkToken (self.LPAREN)
       result.parameters = self.parse_parameter_declaration_list ()
       self.checkToken (self.RPAREN)
-      if self.token == self.keyword_const :
-         self.checkToken (self.keyword_const)
+      if self.token == self.KEYWORD_const :
+         self.checkToken (self.KEYWORD_const)
          result.a_const = True
-      if self.token == self.keyword_override :
-         self.checkToken (self.keyword_override)
+      if self.token == self.KEYWORD_override :
+         self.checkToken (self.KEYWORD_override)
          result.a_override = True
-      if self.token == self.keyword_throw :
+      if self.token == self.KEYWORD_throw :
          result.exception_spec = self.parse_exception_specification ()
       return result
 
    def parse_entry_declarator (self) :
-      if self.token == self.identifier or self.token == self.SCOPE or self.token == self.keyword_operator :
+      if self.token == self.IDENT or self.token == self.SCOPE or self.token == self.KEYWORD_operator :
          result = self.parse_basic_declarator ()
       elif self.token == self.LPAREN :
          result = self.parse_nested_declarator ()
@@ -1365,18 +1365,18 @@ class Parser (Lexer) :
    def parse_attr_group (self) :
       result = CmmAttrGroup ()
       self.storeLocation (result)
-      self.checkToken (self.literal_1)
+      self.checkToken (self.LITERAL_1)
       result.items.append (self.parse_attr_item ())
       while self.token == self.COMMA :
          self.checkToken (self.COMMA)
          result.items.append (self.parse_attr_item ())
-      self.checkToken (self.literal_2)
+      self.checkToken (self.LITERAL_2)
       return result
 
    def parse_attr_list (self) :
       result = CmmAttrSect ()
       self.storeLocation (result)
-      while self.token == self.literal_1 :
+      while self.token == self.LITERAL_1 :
          result.items.append (self.parse_attr_group ())
       return result
 
@@ -1489,33 +1489,33 @@ class Parser (Lexer) :
          result = self.parse_empty_stat ()
       elif self.token == self.LBRACE :
          result = self.parse_compound_stat ()
-      elif self.token == self.keyword_if :
+      elif self.token == self.KEYWORD_if :
          result = self.parse_if_stat ()
-      elif self.token == self.keyword_while :
+      elif self.token == self.KEYWORD_while :
          result = self.parse_while_stat ()
-      elif self.token == self.keyword_do :
+      elif self.token == self.KEYWORD_do :
          result = self.parse_do_stat ()
-      elif self.token == self.keyword_for :
+      elif self.token == self.KEYWORD_for :
          result = self.parse_for_stat ()
-      elif self.token == self.keyword_switch :
+      elif self.token == self.KEYWORD_switch :
          result = self.parse_switch_stat ()
-      elif self.token == self.keyword_class or self.token == self.keyword_struct or self.token == self.keyword_union :
+      elif self.token == self.KEYWORD_class or self.token == self.KEYWORD_struct or self.token == self.KEYWORD_union :
          result = self.parse_class_declaration ()
-      elif self.token == self.keyword_enum :
+      elif self.token == self.KEYWORD_enum :
          result = self.parse_enum_declaration ()
-      elif self.token == self.keyword_typedef :
+      elif self.token == self.KEYWORD_typedef :
          result = self.parse_typedef_declaration ()
-      elif self.token == self.keyword_friend :
+      elif self.token == self.KEYWORD_friend :
          result = self.parse_friend_declaration ()
-      elif self.token == self.keyword_namespace :
+      elif self.token == self.KEYWORD_namespace :
          result = self.parse_namespace_declaration ()
-      elif self.token == self.keyword_using :
+      elif self.token == self.KEYWORD_using :
          result = self.parse_using_declaration ()
-      elif self.token == self.keyword_extern :
+      elif self.token == self.KEYWORD_extern :
          result = self.parse_extern_declaration ()
-      elif self.token == self.keyword_template :
+      elif self.token == self.KEYWORD_template :
          result = self.parse_template_declaration ()
-      elif self.token == self.keyword_stencil :
+      elif self.token == self.KEYWORD_stencil :
          result = self.parse_stencil_declaration ()
       else :
          self.error ("Unexpected token")
@@ -1525,7 +1525,7 @@ class Parser (Lexer) :
       result = CmmNamespaceDecl ()
       self.storeLocation (result)
       self.on_start_namespace (result)
-      self.checkToken (self.keyword_namespace)
+      self.checkToken (self.KEYWORD_namespace)
       result.simp_name = self.parse_simple_name ()
       result.attr = self.parse_attr_list ()
       self.on_namespace (result)
@@ -1540,9 +1540,9 @@ class Parser (Lexer) :
    def parse_using_declaration (self) :
       result = CmmUsingDecl ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_using)
-      if self.token == self.keyword_namespace :
-         self.checkToken (self.keyword_namespace)
+      self.checkToken (self.KEYWORD_using)
+      if self.token == self.KEYWORD_namespace :
+         self.checkToken (self.KEYWORD_namespace)
          result.a_namespace = True
       result.qual_name = self.parse_qualified_name ()
       self.on_using (result)
@@ -1552,8 +1552,8 @@ class Parser (Lexer) :
    def parse_extern_declaration (self) :
       result = CmmExternDecl ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_extern)
-      if self.token == self.string_literal :
+      self.checkToken (self.KEYWORD_extern)
+      if self.token == self.STRING_LITERAL :
          result.language = self.readString ()
       if self.token == self.LBRACE :
          self.checkToken (self.LBRACE)
@@ -1568,7 +1568,7 @@ class Parser (Lexer) :
    def parse_typedef_declaration (self) :
       result = CmmTypedefDecl ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_typedef)
+      self.checkToken (self.KEYWORD_typedef)
       result.type_spec = self.parse_type_specifiers ()
       result.declarator = self.parse_simple_declarator ()
       self.on_typedef (result)
@@ -1578,7 +1578,7 @@ class Parser (Lexer) :
    def parse_friend_declaration (self) :
       result = CmmFriendDecl ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_friend)
+      self.checkToken (self.KEYWORD_friend)
       result.inner_declaration = self.parse_declaration ()
       return result
 
@@ -1586,7 +1586,7 @@ class Parser (Lexer) :
       result = CmmEnumDecl ()
       self.storeLocation (result)
       self.on_start_enum (result)
-      self.checkToken (self.keyword_enum)
+      self.checkToken (self.KEYWORD_enum)
       result.simp_name = self.parse_simple_name ()
       self.on_enum (result)
       if self.token == self.LBRACE :
@@ -1602,7 +1602,7 @@ class Parser (Lexer) :
    def parse_enum_list (self) :
       result = CmmEnumSect ()
       self.storeLocation (result)
-      if self.token == self.identifier :
+      if self.token == self.IDENT :
          result.items.append (self.parse_enumerator ())
          while self.token == self.COMMA :
             self.checkToken (self.COMMA)
@@ -1623,14 +1623,14 @@ class Parser (Lexer) :
       result = CmmClassDecl ()
       self.storeLocation (result)
       self.on_start_class (result)
-      if self.token == self.keyword_class :
-         self.checkToken (self.keyword_class)
+      if self.token == self.KEYWORD_class :
+         self.checkToken (self.KEYWORD_class)
          result.style = classStyle
-      elif self.token == self.keyword_struct :
-         self.checkToken (self.keyword_struct)
+      elif self.token == self.KEYWORD_struct :
+         self.checkToken (self.KEYWORD_struct)
          result.style = structStyle
-      elif self.token == self.keyword_union :
-         self.checkToken (self.keyword_union)
+      elif self.token == self.KEYWORD_union :
+         self.checkToken (self.KEYWORD_union)
          result.style = unionStyle
       else :
          self.error ("Unexpected token")
@@ -1653,14 +1653,14 @@ class Parser (Lexer) :
    def parse_member_visibility (self) :
       result = CmmMemberVisibility ()
       self.storeLocation (result)
-      if self.token == self.keyword_private :
-         self.checkToken (self.keyword_private)
+      if self.token == self.KEYWORD_private :
+         self.checkToken (self.KEYWORD_private)
          result.access = privateAccess
-      elif self.token == self.keyword_protected :
-         self.checkToken (self.keyword_protected)
+      elif self.token == self.KEYWORD_protected :
+         self.checkToken (self.KEYWORD_protected)
          result.access = protectedAccess
-      elif self.token == self.keyword_public :
-         self.checkToken (self.keyword_public)
+      elif self.token == self.KEYWORD_public :
+         self.checkToken (self.KEYWORD_public)
          result.access = publicAccess
       else :
          self.error ("Unexpected token")
@@ -1669,7 +1669,7 @@ class Parser (Lexer) :
       return result
 
    def parse_member_item (self) :
-      if self.token == self.keyword_private or self.token == self.keyword_protected or self.token == self.keyword_public :
+      if self.token == self.KEYWORD_private or self.token == self.KEYWORD_protected or self.token == self.KEYWORD_public :
          result = self.parse_member_visibility ()
       elif self.set_5 & 1 << self.token :
          result = self.parse_flexible_stat ()
@@ -1677,25 +1677,25 @@ class Parser (Lexer) :
          result = self.parse_empty_stat ()
       elif self.token == self.LBRACE :
          result = self.parse_compound_stat ()
-      elif self.token == self.keyword_if :
+      elif self.token == self.KEYWORD_if :
          result = self.parse_if_stat ()
-      elif self.token == self.keyword_while :
+      elif self.token == self.KEYWORD_while :
          result = self.parse_while_stat ()
-      elif self.token == self.keyword_for :
+      elif self.token == self.KEYWORD_for :
          result = self.parse_for_stat ()
-      elif self.token == self.keyword_class or self.token == self.keyword_struct or self.token == self.keyword_union :
+      elif self.token == self.KEYWORD_class or self.token == self.KEYWORD_struct or self.token == self.KEYWORD_union :
          result = self.parse_class_declaration ()
-      elif self.token == self.keyword_enum :
+      elif self.token == self.KEYWORD_enum :
          result = self.parse_enum_declaration ()
-      elif self.token == self.keyword_typedef :
+      elif self.token == self.KEYWORD_typedef :
          result = self.parse_typedef_declaration ()
-      elif self.token == self.keyword_friend :
+      elif self.token == self.KEYWORD_friend :
          result = self.parse_friend_declaration ()
-      elif self.token == self.keyword_using :
+      elif self.token == self.KEYWORD_using :
          result = self.parse_using_declaration ()
-      elif self.token == self.keyword_template :
+      elif self.token == self.KEYWORD_template :
          result = self.parse_template_declaration ()
-      elif self.token == self.keyword_stencil :
+      elif self.token == self.KEYWORD_stencil :
          result = self.parse_stencil_declaration ()
       else :
          self.error ("Unexpected token")
@@ -1722,17 +1722,17 @@ class Parser (Lexer) :
    def parse_base_specifier (self) :
       result = CmmBaseItem ()
       self.storeLocation (result)
-      if self.token == self.keyword_virtual :
-         self.checkToken (self.keyword_virtual)
+      if self.token == self.KEYWORD_virtual :
+         self.checkToken (self.KEYWORD_virtual)
          result.a_virtual = True
-      if self.token == self.keyword_private :
-         self.checkToken (self.keyword_private)
+      if self.token == self.KEYWORD_private :
+         self.checkToken (self.KEYWORD_private)
          result.access = privateBase
-      elif self.token == self.keyword_protected :
-         self.checkToken (self.keyword_protected)
+      elif self.token == self.KEYWORD_protected :
+         self.checkToken (self.KEYWORD_protected)
          result.access = protectedBase
-      elif self.token == self.keyword_public :
-         self.checkToken (self.keyword_public)
+      elif self.token == self.KEYWORD_public :
+         self.checkToken (self.KEYWORD_public)
          result.access = publicBase
       else :
          result.access = unknownBase
@@ -1768,18 +1768,18 @@ class Parser (Lexer) :
    def parse_special_function (self) :
       result = CmmSpecialFuction ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_operator)
+      self.checkToken (self.KEYWORD_operator)
       if self.set_7 & 1 << self.token :
          result.conv = self.parse_conversion_specifiers ()
-      elif self.token == self.keyword_new :
-         self.checkToken (self.keyword_new)
+      elif self.token == self.KEYWORD_new :
+         self.checkToken (self.KEYWORD_new)
          result.spec_new = True
          if self.token == self.LBRACKET :
             self.checkToken (self.LBRACKET)
             self.checkToken (self.RBRACKET)
             result.spec_new_array = True
-      elif self.token == self.keyword_delete :
-         self.checkToken (self.keyword_delete)
+      elif self.token == self.KEYWORD_delete :
+         self.checkToken (self.KEYWORD_delete)
          result.spec_delete = True
          if self.token == self.LBRACKET :
             self.checkToken (self.LBRACKET)
@@ -1908,7 +1908,7 @@ class Parser (Lexer) :
    def parse_template_declaration (self) :
       result = CmmTemplateDecl ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_template)
+      self.checkToken (self.KEYWORD_template)
       if self.token == self.LESS :
          self.checkToken (self.LESS)
          result.params = self.parse_template_param_list ()
@@ -1920,7 +1920,7 @@ class Parser (Lexer) :
    def parse_stencil_declaration (self) :
       result = CmmStencilDecl ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_stencil)
+      self.checkToken (self.KEYWORD_stencil)
       result.simp_name = self.parse_simple_name ()
       self.checkToken (self.LESS)
       result.params = self.parse_template_param_list ()
@@ -1953,7 +1953,7 @@ class Parser (Lexer) :
       return result
 
    def parse_template_param (self) :
-      if self.token == self.keyword_class or self.token == self.keyword_template or self.token == self.keyword_typename :
+      if self.token == self.KEYWORD_class or self.token == self.KEYWORD_template or self.token == self.KEYWORD_typename :
          result = self.parse_template_type_param ()
       elif self.set_7 & 1 << self.token :
          result = self.parse_template_normal_param ()
@@ -1964,20 +1964,20 @@ class Parser (Lexer) :
    def parse_template_type_param (self) :
       result = CmmTemplateTypeParam ()
       self.storeLocation (result)
-      if self.token == self.keyword_template :
-         self.checkToken (self.keyword_template)
+      if self.token == self.KEYWORD_template :
+         self.checkToken (self.KEYWORD_template)
          self.checkToken (self.LESS)
          result.params = self.parse_template_param_list ()
          self.checkToken (self.GREATER)
-      if self.token == self.keyword_class :
-         self.checkToken (self.keyword_class)
+      if self.token == self.KEYWORD_class :
+         self.checkToken (self.KEYWORD_class)
          result.a_class = True
-      elif self.token == self.keyword_typename :
-         self.checkToken (self.keyword_typename)
+      elif self.token == self.KEYWORD_typename :
+         self.checkToken (self.KEYWORD_typename)
          result.a_typename = True
       else :
          self.error ("Unexpected token")
-      if self.token == self.identifier :
+      if self.token == self.IDENT :
          result.simp_name = self.parse_simple_name ()
       return result
 
@@ -2012,7 +2012,7 @@ class Parser (Lexer) :
    def parse_try_stat (self) :
       result = CmmTryStat ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_try)
+      self.checkToken (self.KEYWORD_try)
       result.body = self.parse_compound_stat ()
       result.handlers = self.parse_handler_list ()
       return result
@@ -2021,14 +2021,14 @@ class Parser (Lexer) :
       result = CmmHandlerSect ()
       self.storeLocation (result)
       result.items.append (self.parse_handler ())
-      while self.token == self.keyword_catch :
+      while self.token == self.KEYWORD_catch :
          result.items.append (self.parse_handler ())
       return result
 
    def parse_handler (self) :
       result = CmmHandlerItem ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_catch)
+      self.checkToken (self.KEYWORD_catch)
       self.checkToken (self.LPAREN)
       if self.set_7 & 1 << self.token :
          result.type_spec = self.parse_type_specifiers ()
@@ -2045,7 +2045,7 @@ class Parser (Lexer) :
    def parse_throw_expr (self) :
       result = CmmThrowExpr ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_throw)
+      self.checkToken (self.KEYWORD_throw)
       if self.set_5 & 1 << self.token :
          result.inner_expr = self.parse_assignment_expr ()
       self.on_throw_expr (result)
@@ -2054,7 +2054,7 @@ class Parser (Lexer) :
    def parse_exception_specification (self) :
       result = CmmExceptionSect ()
       self.storeLocation (result)
-      self.checkToken (self.keyword_throw)
+      self.checkToken (self.KEYWORD_throw)
       self.checkToken (self.LPAREN)
       if self.set_7 & 1 << self.token :
          result.items.append (self.parse_exception_specification_item ())
@@ -2071,206 +2071,7 @@ class Parser (Lexer) :
       return result
 
    def lookupKeyword (self) :
-      s = self.tokenText
-      n = len (s)
-      if n == 2 :
-         if s[0] == 'd' :
-            if s[1] == 'o' :
-               self.token = self.keyword_do
-         elif s[0] == 'i' :
-            if s[1] == 'f' :
-               self.token = self.keyword_if
-      elif n == 3 :
-         if s[0] == 'f' :
-            if s[1:3] == "or" :
-               self.token = self.keyword_for
-         elif s[0] == 'i' :
-            if s[1:3] == "nt" :
-               self.token = self.keyword_int
-         elif s[0] == 'n' :
-            if s[1:3] == "ew" :
-               self.token = self.keyword_new
-         elif s[0] == 't' :
-            if s[1:3] == "ry" :
-               self.token = self.keyword_try
-      elif n == 4 :
-         if s[0] == 'b' :
-            if s[1:4] == "ool" :
-               self.token = self.keyword_bool
-         elif s[0] == 'c' :
-            if s[1] == 'a' :
-               if s[2:4] == "se" :
-                  self.token = self.keyword_case
-            elif s[1] == 'h' :
-               if s[2:4] == "ar" :
-                  self.token = self.keyword_char
-         elif s[0] == 'e' :
-            if s[1] == 'l' :
-               if s[2:4] == "se" :
-                  self.token = self.keyword_else
-            elif s[1] == 'n' :
-               if s[2:4] == "um" :
-                  self.token = self.keyword_enum
-         elif s[0] == 'g' :
-            if s[1:4] == "oto" :
-               self.token = self.keyword_goto
-         elif s[0] == 'l' :
-            if s[1:4] == "ong" :
-               self.token = self.keyword_long
-         elif s[0] == 't' :
-            if s[1:4] == "his" :
-               self.token = self.keyword_this
-         elif s[0] == 'v' :
-            if s[1:4] == "oid" :
-               self.token = self.keyword_void
-      elif n == 5 :
-         if s[0] == 'b' :
-            if s[1:5] == "reak" :
-               self.token = self.keyword_break
-         elif s[0] == 'c' :
-            if s[1] == 'a' :
-               if s[2:5] == "tch" :
-                  self.token = self.keyword_catch
-            elif s[1] == 'l' :
-               if s[2:5] == "ass" :
-                  self.token = self.keyword_class
-            elif s[1] == 'o' :
-               if s[2:5] == "nst" :
-                  self.token = self.keyword_const
-         elif s[0] == 'f' :
-            if s[1:5] == "loat" :
-               self.token = self.keyword_float
-         elif s[0] == 's' :
-            if s[1:5] == "hort" :
-               self.token = self.keyword_short
-         elif s[0] == 't' :
-            if s[1:5] == "hrow" :
-               self.token = self.keyword_throw
-         elif s[0] == 'u' :
-            if s[1] == 'n' :
-               if s[2:5] == "ion" :
-                  self.token = self.keyword_union
-            elif s[1] == 's' :
-               if s[2:5] == "ing" :
-                  self.token = self.keyword_using
-         elif s[0] == 'w' :
-            if s[1:5] == "hile" :
-               self.token = self.keyword_while
-      elif n == 6 :
-         if s[0] == 'd' :
-            if s[1] == 'e' :
-               if s[2:6] == "lete" :
-                  self.token = self.keyword_delete
-            elif s[1] == 'o' :
-               if s[2:6] == "uble" :
-                  self.token = self.keyword_double
-         elif s[0] == 'e' :
-            if s[1:6] == "xtern" :
-               self.token = self.keyword_extern
-         elif s[0] == 'f' :
-            if s[1:6] == "riend" :
-               self.token = self.keyword_friend
-         elif s[0] == 'i' :
-            if s[1:6] == "nline" :
-               self.token = self.keyword_inline
-         elif s[0] == 'p' :
-            if s[1:6] == "ublic" :
-               self.token = self.keyword_public
-         elif s[0] == 'r' :
-            if s[1:6] == "eturn" :
-               self.token = self.keyword_return
-         elif s[0] == 's' :
-            if s[1] == 'i' :
-               if s[2] == 'g' :
-                  if s[3:6] == "ned" :
-                     self.token = self.keyword_signed
-               elif s[2] == 'z' :
-                  if s[3:6] == "eof" :
-                     self.token = self.keyword_sizeof
-            elif s[1] == 't' :
-               if s[2] == 'a' :
-                  if s[3:6] == "tic" :
-                     self.token = self.keyword_static
-               elif s[2] == 'r' :
-                  if s[3:6] == "uct" :
-                     self.token = self.keyword_struct
-            elif s[1] == 'w' :
-               if s[2:6] == "itch" :
-                  self.token = self.keyword_switch
-         elif s[0] == 't' :
-            if s[1:6] == "ypeid" :
-               self.token = self.keyword_typeid
-      elif n == 7 :
-         if s[0] == 'd' :
-            if s[1:7] == "efault" :
-               self.token = self.keyword_default
-         elif s[0] == 'm' :
-            if s[1:7] == "utable" :
-               self.token = self.keyword_mutable
-         elif s[0] == 'p' :
-            if s[1:7] == "rivate" :
-               self.token = self.keyword_private
-         elif s[0] == 's' :
-            if s[1:7] == "tencil" :
-               self.token = self.keyword_stencil
-         elif s[0] == 't' :
-            if s[1:7] == "ypedef" :
-               self.token = self.keyword_typedef
-         elif s[0] == 'v' :
-            if s[1:7] == "irtual" :
-               self.token = self.keyword_virtual
-         elif s[0] == 'w' :
-            if s[1:7] == "char_t" :
-               self.token = self.keyword_wchar_t
-      elif n == 8 :
-         if s[0] == 'c' :
-            if s[1:8] == "ontinue" :
-               self.token = self.keyword_continue
-         elif s[0] == 'e' :
-            if s[1:8] == "xplicit" :
-               self.token = self.keyword_explicit
-         elif s[0] == 'o' :
-            if s[1] == 'p' :
-               if s[2:8] == "erator" :
-                  self.token = self.keyword_operator
-            elif s[1] == 'v' :
-               if s[2:8] == "erride" :
-                  self.token = self.keyword_override
-         elif s[0] == 'r' :
-            if s[1:8] == "egister" :
-               self.token = self.keyword_register
-         elif s[0] == 't' :
-            if s[1] == 'e' :
-               if s[2:8] == "mplate" :
-                  self.token = self.keyword_template
-            elif s[1] == 'y' :
-               if s[2:8] == "pename" :
-                  self.token = self.keyword_typename
-         elif s[0] == 'u' :
-            if s[1:8] == "nsigned" :
-               self.token = self.keyword_unsigned
-         elif s[0] == 'v' :
-            if s[1:8] == "olatile" :
-               self.token = self.keyword_volatile
-      elif n == 9 :
-         if s[0] == 'n' :
-            if s[1:9] == "amespace" :
-               self.token = self.keyword_namespace
-         elif s[0] == 'p' :
-            if s[1:9] == "rotected" :
-               self.token = self.keyword_protected
-      elif n == 10 :
-         if s[0:10] == "const_cast" :
-            self.token = self.keyword_const_cast
-      elif n == 11 :
-         if s[0:11] == "static_cast" :
-            self.token = self.keyword_static_cast
-      elif n == 12 :
-         if s[0:12] == "dynamic_cast" :
-            self.token = self.keyword_dynamic_cast
-      elif n == 16 :
-         if s[0:16] == "reinterpret_cast" :
-            self.token = self.keyword_reinterpret_cast
+      self.token = self.keyword_dict.get (self.tokenText, self.IDENT)
 
    def processSeparator (self) :
       if self.tokenText == '!' :
@@ -2560,7 +2361,7 @@ class Parser (Lexer) :
    def storeLocation (self, item) :
       item.src_file = self.tokenFileInx
       item.src_line = self.tokenLineNum
-      item.src_column = self.tokenColNum
+      item.src_col = self.tokenColNum
       item.src_pos = self.tokenByteOfs
       item.src_end = self.charByteOfs
 
@@ -2573,14 +2374,14 @@ class Parser (Lexer) :
    def __init__ (self) :
       super (Parser, self).__init__ ()
 
-      # eos = 0
-      # identifier = 1
-      # number = 2
-      # real_number = 3
-      # character_literal = 4
-      # string_literal = 5
-      # separator = 6
-      # end_of_line = 7
+      self.NONE = 0
+      self.IDENT = 1
+      self.NUMBER = 2
+      self.REAL_NUMBER = 3
+      self.CHAR_LITERAL = 4
+      self.STRING_LITERAL = 5
+      self.separator = 6
+      self.end_of_line = 7
       self.LOG_NOT = 8 # !
       self.UNEQUAL = 9 # !=
       self.MOD = 10 # %
@@ -2621,9 +2422,9 @@ class Parser (Lexer) :
       self.SHR_ASSIGN = 45 # >>=
       self.QUESTION = 46 # ?
       self.LBRACKET = 47 # [
-      self.literal_1 = 48 # [[
+      self.LITERAL_1 = 48 # [[
       self.RBRACKET = 49 # ]
-      self.literal_2 = 50 # ]]
+      self.LITERAL_2 = 50 # ]]
       self.BIT_XOR = 51 # ^
       self.BIT_XOR_ASSIGN = 52 # ^=
       self.LBRACE = 53 # {
@@ -2632,88 +2433,150 @@ class Parser (Lexer) :
       self.LOG_OR = 56 # ||
       self.RBRACE = 57 # }
       self.BIT_NOT = 58 # ~
-      self.keyword_bool = 59
-      self.keyword_break = 60
-      self.keyword_case = 61
-      self.keyword_catch = 62
-      self.keyword_char = 63
-      self.keyword_class = 64
-      self.keyword_const = 65
-      self.keyword_const_cast = 66
-      self.keyword_continue = 67
-      self.keyword_default = 68
-      self.keyword_delete = 69
-      self.keyword_do = 70
-      self.keyword_double = 71
-      self.keyword_dynamic_cast = 72
-      self.keyword_else = 73
-      self.keyword_enum = 74
-      self.keyword_explicit = 75
-      self.keyword_extern = 76
-      self.keyword_float = 77
-      self.keyword_for = 78
-      self.keyword_friend = 79
-      self.keyword_goto = 80
-      self.keyword_if = 81
-      self.keyword_inline = 82
-      self.keyword_int = 83
-      self.keyword_long = 84
-      self.keyword_mutable = 85
-      self.keyword_namespace = 86
-      self.keyword_new = 87
-      self.keyword_operator = 88
-      self.keyword_override = 89
-      self.keyword_private = 90
-      self.keyword_protected = 91
-      self.keyword_public = 92
-      self.keyword_register = 93
-      self.keyword_reinterpret_cast = 94
-      self.keyword_return = 95
-      self.keyword_short = 96
-      self.keyword_signed = 97
-      self.keyword_sizeof = 98
-      self.keyword_static = 99
-      self.keyword_static_cast = 100
-      self.keyword_stencil = 101
-      self.keyword_struct = 102
-      self.keyword_switch = 103
-      self.keyword_template = 104
-      self.keyword_this = 105
-      self.keyword_throw = 106
-      self.keyword_try = 107
-      self.keyword_typedef = 108
-      self.keyword_typeid = 109
-      self.keyword_typename = 110
-      self.keyword_union = 111
-      self.keyword_unsigned = 112
-      self.keyword_using = 113
-      self.keyword_virtual = 114
-      self.keyword_void = 115
-      self.keyword_volatile = 116
-      self.keyword_wchar_t = 117
-      self.keyword_while = 118
+      self.KEYWORD_bool = 59
+      self.KEYWORD_break = 60
+      self.KEYWORD_case = 61
+      self.KEYWORD_catch = 62
+      self.KEYWORD_char = 63
+      self.KEYWORD_class = 64
+      self.KEYWORD_const = 65
+      self.KEYWORD_const_cast = 66
+      self.KEYWORD_continue = 67
+      self.KEYWORD_default = 68
+      self.KEYWORD_delete = 69
+      self.KEYWORD_do = 70
+      self.KEYWORD_double = 71
+      self.KEYWORD_dynamic_cast = 72
+      self.KEYWORD_else = 73
+      self.KEYWORD_enum = 74
+      self.KEYWORD_explicit = 75
+      self.KEYWORD_extern = 76
+      self.KEYWORD_float = 77
+      self.KEYWORD_for = 78
+      self.KEYWORD_friend = 79
+      self.KEYWORD_goto = 80
+      self.KEYWORD_if = 81
+      self.KEYWORD_inline = 82
+      self.KEYWORD_int = 83
+      self.KEYWORD_long = 84
+      self.KEYWORD_mutable = 85
+      self.KEYWORD_namespace = 86
+      self.KEYWORD_new = 87
+      self.KEYWORD_operator = 88
+      self.KEYWORD_override = 89
+      self.KEYWORD_private = 90
+      self.KEYWORD_protected = 91
+      self.KEYWORD_public = 92
+      self.KEYWORD_register = 93
+      self.KEYWORD_reinterpret_cast = 94
+      self.KEYWORD_return = 95
+      self.KEYWORD_short = 96
+      self.KEYWORD_signed = 97
+      self.KEYWORD_sizeof = 98
+      self.KEYWORD_static = 99
+      self.KEYWORD_static_cast = 100
+      self.KEYWORD_stencil = 101
+      self.KEYWORD_struct = 102
+      self.KEYWORD_switch = 103
+      self.KEYWORD_template = 104
+      self.KEYWORD_this = 105
+      self.KEYWORD_throw = 106
+      self.KEYWORD_try = 107
+      self.KEYWORD_typedef = 108
+      self.KEYWORD_typeid = 109
+      self.KEYWORD_typename = 110
+      self.KEYWORD_union = 111
+      self.KEYWORD_unsigned = 112
+      self.KEYWORD_using = 113
+      self.KEYWORD_virtual = 114
+      self.KEYWORD_void = 115
+      self.KEYWORD_volatile = 116
+      self.KEYWORD_wchar_t = 117
+      self.KEYWORD_while = 118
+      self.keyword_dict = {
+         "bool" : self.KEYWORD_bool,
+         "break" : self.KEYWORD_break,
+         "case" : self.KEYWORD_case,
+         "catch" : self.KEYWORD_catch,
+         "char" : self.KEYWORD_char,
+         "class" : self.KEYWORD_class,
+         "const" : self.KEYWORD_const,
+         "const_cast" : self.KEYWORD_const_cast,
+         "continue" : self.KEYWORD_continue,
+         "default" : self.KEYWORD_default,
+         "delete" : self.KEYWORD_delete,
+         "do" : self.KEYWORD_do,
+         "double" : self.KEYWORD_double,
+         "dynamic_cast" : self.KEYWORD_dynamic_cast,
+         "else" : self.KEYWORD_else,
+         "enum" : self.KEYWORD_enum,
+         "explicit" : self.KEYWORD_explicit,
+         "extern" : self.KEYWORD_extern,
+         "float" : self.KEYWORD_float,
+         "for" : self.KEYWORD_for,
+         "friend" : self.KEYWORD_friend,
+         "goto" : self.KEYWORD_goto,
+         "if" : self.KEYWORD_if,
+         "inline" : self.KEYWORD_inline,
+         "int" : self.KEYWORD_int,
+         "long" : self.KEYWORD_long,
+         "mutable" : self.KEYWORD_mutable,
+         "namespace" : self.KEYWORD_namespace,
+         "new" : self.KEYWORD_new,
+         "operator" : self.KEYWORD_operator,
+         "override" : self.KEYWORD_override,
+         "private" : self.KEYWORD_private,
+         "protected" : self.KEYWORD_protected,
+         "public" : self.KEYWORD_public,
+         "register" : self.KEYWORD_register,
+         "reinterpret_cast" : self.KEYWORD_reinterpret_cast,
+         "return" : self.KEYWORD_return,
+         "short" : self.KEYWORD_short,
+         "signed" : self.KEYWORD_signed,
+         "sizeof" : self.KEYWORD_sizeof,
+         "static" : self.KEYWORD_static,
+         "static_cast" : self.KEYWORD_static_cast,
+         "stencil" : self.KEYWORD_stencil,
+         "struct" : self.KEYWORD_struct,
+         "switch" : self.KEYWORD_switch,
+         "template" : self.KEYWORD_template,
+         "this" : self.KEYWORD_this,
+         "throw" : self.KEYWORD_throw,
+         "try" : self.KEYWORD_try,
+         "typedef" : self.KEYWORD_typedef,
+         "typeid" : self.KEYWORD_typeid,
+         "typename" : self.KEYWORD_typename,
+         "union" : self.KEYWORD_union,
+         "unsigned" : self.KEYWORD_unsigned,
+         "using" : self.KEYWORD_using,
+         "virtual" : self.KEYWORD_virtual,
+         "void" : self.KEYWORD_void,
+         "volatile" : self.KEYWORD_volatile,
+         "wchar_t" : self.KEYWORD_wchar_t,
+         "while" : self.KEYWORD_while,
+      }
 
-      self.set_0 = self.alloc ([1, 2, 3, 4, 5, 15, 34, 47, 88, 105]) #  identifier  number  real_number  character_literal  string_literal  (  ::  [  operator  this
+      self.set_0 = self.alloc ([1, 2, 3, 4, 5, 15, 34, 47, 88, 105]) #  IDENT  NUMBER  REAL_NUMBER  CHAR_LITERAL  STRING_LITERAL  (  ::  [  operator  this
       self.set_1 = self.alloc ([66, 72, 94, 100]) #  const_cast  dynamic_cast  reinterpret_cast  static_cast
       self.set_2 = self.alloc ([59, 63, 71, 77, 83, 84, 96, 97, 112, 115, 117]) #  bool  char  double  float  int  long  short  signed  unsigned  void  wchar_t
       self.set_3 = self.alloc ([75, 82, 85, 93, 99, 114]) #  explicit  inline  mutable  register  static  virtual
       self.set_4 = self.alloc ([15, 20, 24, 26, 28, 47]) #  (  ++  --  ->  .  [
-      self.set_5 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 34, 47, 58, 59, 63, 65, 66, 69, 71, 72, 75, 77, 82, 83, 84, 85, 87, 88, 93, 94, 96, 97, 98, 99, 100, 105, 106, 109, 110, 112, 114, 115, 116, 117]) #  identifier  number  real_number  character_literal  string_literal  !  &  (  *  +  ++  -  --  ::  [  ~  bool  char  const  const_cast  delete  double  dynamic_cast  explicit  float  inline  int  long  mutable  new  operator  register  reinterpret_cast  short  signed  sizeof  static  static_cast  this  throw  typeid  typename  unsigned  virtual  void  volatile  wchar_t
-      self.set_6 = self.alloc ([1, 2, 3, 4, 5, 15, 34, 47, 59, 63, 65, 66, 71, 72, 75, 77, 82, 83, 84, 85, 88, 93, 94, 96, 97, 99, 100, 105, 109, 110, 112, 114, 115, 116, 117]) #  identifier  number  real_number  character_literal  string_literal  (  ::  [  bool  char  const  const_cast  double  dynamic_cast  explicit  float  inline  int  long  mutable  operator  register  reinterpret_cast  short  signed  static  static_cast  this  typeid  typename  unsigned  virtual  void  volatile  wchar_t
-      self.set_7 = self.alloc ([1, 34, 59, 63, 65, 71, 75, 77, 82, 83, 84, 85, 88, 93, 96, 97, 99, 110, 112, 114, 115, 116, 117]) #  identifier  ::  bool  char  const  double  explicit  float  inline  int  long  mutable  operator  register  short  signed  static  typename  unsigned  virtual  void  volatile  wchar_t
-      self.set_8 = self.alloc ([1, 10, 17, 31]) #  identifier  %  *  /
+      self.set_5 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 34, 47, 58, 59, 63, 65, 66, 69, 71, 72, 75, 77, 82, 83, 84, 85, 87, 88, 93, 94, 96, 97, 98, 99, 100, 105, 106, 109, 110, 112, 114, 115, 116, 117]) #  IDENT  NUMBER  REAL_NUMBER  CHAR_LITERAL  STRING_LITERAL  !  &  (  *  +  ++  -  --  ::  [  ~  bool  char  const  const_cast  delete  double  dynamic_cast  explicit  float  inline  int  long  mutable  new  operator  register  reinterpret_cast  short  signed  sizeof  static  static_cast  this  throw  typeid  typename  unsigned  virtual  void  volatile  wchar_t
+      self.set_6 = self.alloc ([1, 2, 3, 4, 5, 15, 34, 47, 59, 63, 65, 66, 71, 72, 75, 77, 82, 83, 84, 85, 88, 93, 94, 96, 97, 99, 100, 105, 109, 110, 112, 114, 115, 116, 117]) #  IDENT  NUMBER  REAL_NUMBER  CHAR_LITERAL  STRING_LITERAL  (  ::  [  bool  char  const  const_cast  double  dynamic_cast  explicit  float  inline  int  long  mutable  operator  register  reinterpret_cast  short  signed  static  static_cast  this  typeid  typename  unsigned  virtual  void  volatile  wchar_t
+      self.set_7 = self.alloc ([1, 34, 59, 63, 65, 71, 75, 77, 82, 83, 84, 85, 88, 93, 96, 97, 99, 110, 112, 114, 115, 116, 117]) #  IDENT  ::  bool  char  const  double  explicit  float  inline  int  long  mutable  operator  register  short  signed  static  typename  unsigned  virtual  void  volatile  wchar_t
+      self.set_8 = self.alloc ([1, 10, 17, 31]) #  IDENT  %  *  /
       self.set_9 = self.alloc ([36, 39, 42, 43]) #  <  <=  >  >=
       self.set_10 = self.alloc ([11, 14, 18, 21, 25, 32, 38, 40, 45, 46, 52, 55]) #  %=  &=  *=  +=  -=  /=  <<=  =  >>=  ?  ^=  |=
-      self.set_11 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 34, 35, 47, 53, 58, 59, 60, 61, 63, 65, 66, 67, 68, 69, 70, 71, 72, 75, 77, 78, 80, 81, 82, 83, 84, 85, 87, 88, 93, 94, 95, 96, 97, 98, 99, 100, 103, 105, 106, 107, 109, 110, 112, 114, 115, 116, 117, 118]) #  identifier  number  real_number  character_literal  string_literal  !  &  (  *  +  ++  -  --  ::  ;  [  {  ~  bool  break  case  char  const  const_cast  continue  default  delete  do  double  dynamic_cast  explicit  float  for  goto  if  inline  int  long  mutable  new  operator  register  reinterpret_cast  return  short  signed  sizeof  static  static_cast  switch  this  throw  try  typeid  typename  unsigned  virtual  void  volatile  wchar_t  while
-      self.set_12 = self.alloc ([1, 12, 15, 17, 22, 34, 35, 40, 47, 48, 53, 88]) #  identifier  &  (  *  ,  ::  ;  =  [  [[  {  operator
-      self.set_13 = self.alloc ([1, 15, 34, 47, 88]) #  identifier  (  ::  [  operator
-      self.set_14 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 30, 34, 47, 58, 59, 63, 65, 66, 69, 71, 72, 75, 77, 82, 83, 84, 85, 87, 88, 93, 94, 96, 97, 98, 99, 100, 105, 106, 109, 110, 112, 114, 115, 116, 117]) #  identifier  number  real_number  character_literal  string_literal  !  &  (  *  +  ++  -  --  ...  ::  [  ~  bool  char  const  const_cast  delete  double  dynamic_cast  explicit  float  inline  int  long  mutable  new  operator  register  reinterpret_cast  short  signed  sizeof  static  static_cast  this  throw  typeid  typename  unsigned  virtual  void  volatile  wchar_t
-      self.set_15 = self.alloc ([1, 12, 15, 17, 34, 40, 47, 48, 88]) #  identifier  &  (  *  ::  =  [  [[  operator
-      self.set_16 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 34, 47, 53, 58, 59, 63, 65, 66, 69, 71, 72, 75, 77, 82, 83, 84, 85, 87, 88, 93, 94, 96, 97, 98, 99, 100, 105, 106, 109, 110, 112, 114, 115, 116, 117]) #  identifier  number  real_number  character_literal  string_literal  !  &  (  *  +  ++  -  --  ::  [  {  ~  bool  char  const  const_cast  delete  double  dynamic_cast  explicit  float  inline  int  long  mutable  new  operator  register  reinterpret_cast  short  signed  sizeof  static  static_cast  this  throw  typeid  typename  unsigned  virtual  void  volatile  wchar_t
-      self.set_17 = self.alloc ([1, 12, 15, 17, 22, 34, 40, 47, 48, 88]) #  identifier  &  (  *  ,  ::  =  [  [[  operator
-      self.set_18 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 34, 35, 47, 53, 58, 59, 63, 64, 65, 66, 69, 70, 71, 72, 74, 75, 76, 77, 78, 79, 81, 82, 83, 84, 85, 86, 87, 88, 93, 94, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118]) #  identifier  number  real_number  character_literal  string_literal  !  &  (  *  +  ++  -  --  ::  ;  [  {  ~  bool  char  class  const  const_cast  delete  do  double  dynamic_cast  enum  explicit  extern  float  for  friend  if  inline  int  long  mutable  namespace  new  operator  register  reinterpret_cast  short  signed  sizeof  static  static_cast  stencil  struct  switch  template  this  throw  typedef  typeid  typename  union  unsigned  using  virtual  void  volatile  wchar_t  while
-      self.set_19 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 34, 35, 47, 53, 58, 59, 63, 64, 65, 66, 69, 71, 72, 74, 75, 77, 78, 79, 81, 82, 83, 84, 85, 87, 88, 90, 91, 92, 93, 94, 96, 97, 98, 99, 100, 101, 102, 104, 105, 106, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118]) #  identifier  number  real_number  character_literal  string_literal  !  &  (  *  +  ++  -  --  ::  ;  [  {  ~  bool  char  class  const  const_cast  delete  double  dynamic_cast  enum  explicit  float  for  friend  if  inline  int  long  mutable  new  operator  private  protected  public  register  reinterpret_cast  short  signed  sizeof  static  static_cast  stencil  struct  template  this  throw  typedef  typeid  typename  union  unsigned  using  virtual  void  volatile  wchar_t  while
-      self.set_20 = self.alloc ([1, 34, 59, 63, 64, 65, 71, 75, 77, 82, 83, 84, 85, 88, 93, 96, 97, 99, 104, 110, 112, 114, 115, 116, 117]) #  identifier  ::  bool  char  class  const  double  explicit  float  inline  int  long  mutable  operator  register  short  signed  static  template  typename  unsigned  virtual  void  volatile  wchar_t
+      self.set_11 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 34, 35, 47, 53, 58, 59, 60, 61, 63, 65, 66, 67, 68, 69, 70, 71, 72, 75, 77, 78, 80, 81, 82, 83, 84, 85, 87, 88, 93, 94, 95, 96, 97, 98, 99, 100, 103, 105, 106, 107, 109, 110, 112, 114, 115, 116, 117, 118]) #  IDENT  NUMBER  REAL_NUMBER  CHAR_LITERAL  STRING_LITERAL  !  &  (  *  +  ++  -  --  ::  ;  [  {  ~  bool  break  case  char  const  const_cast  continue  default  delete  do  double  dynamic_cast  explicit  float  for  goto  if  inline  int  long  mutable  new  operator  register  reinterpret_cast  return  short  signed  sizeof  static  static_cast  switch  this  throw  try  typeid  typename  unsigned  virtual  void  volatile  wchar_t  while
+      self.set_12 = self.alloc ([1, 12, 15, 17, 22, 34, 35, 40, 47, 48, 53, 88]) #  IDENT  &  (  *  ,  ::  ;  =  [  [[  {  operator
+      self.set_13 = self.alloc ([1, 15, 34, 47, 88]) #  IDENT  (  ::  [  operator
+      self.set_14 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 30, 34, 47, 58, 59, 63, 65, 66, 69, 71, 72, 75, 77, 82, 83, 84, 85, 87, 88, 93, 94, 96, 97, 98, 99, 100, 105, 106, 109, 110, 112, 114, 115, 116, 117]) #  IDENT  NUMBER  REAL_NUMBER  CHAR_LITERAL  STRING_LITERAL  !  &  (  *  +  ++  -  --  ...  ::  [  ~  bool  char  const  const_cast  delete  double  dynamic_cast  explicit  float  inline  int  long  mutable  new  operator  register  reinterpret_cast  short  signed  sizeof  static  static_cast  this  throw  typeid  typename  unsigned  virtual  void  volatile  wchar_t
+      self.set_15 = self.alloc ([1, 12, 15, 17, 34, 40, 47, 48, 88]) #  IDENT  &  (  *  ::  =  [  [[  operator
+      self.set_16 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 34, 47, 53, 58, 59, 63, 65, 66, 69, 71, 72, 75, 77, 82, 83, 84, 85, 87, 88, 93, 94, 96, 97, 98, 99, 100, 105, 106, 109, 110, 112, 114, 115, 116, 117]) #  IDENT  NUMBER  REAL_NUMBER  CHAR_LITERAL  STRING_LITERAL  !  &  (  *  +  ++  -  --  ::  [  {  ~  bool  char  const  const_cast  delete  double  dynamic_cast  explicit  float  inline  int  long  mutable  new  operator  register  reinterpret_cast  short  signed  sizeof  static  static_cast  this  throw  typeid  typename  unsigned  virtual  void  volatile  wchar_t
+      self.set_17 = self.alloc ([1, 12, 15, 17, 22, 34, 40, 47, 48, 88]) #  IDENT  &  (  *  ,  ::  =  [  [[  operator
+      self.set_18 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 34, 35, 47, 53, 58, 59, 63, 64, 65, 66, 69, 70, 71, 72, 74, 75, 76, 77, 78, 79, 81, 82, 83, 84, 85, 86, 87, 88, 93, 94, 96, 97, 98, 99, 100, 101, 102, 103, 104, 105, 106, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118]) #  IDENT  NUMBER  REAL_NUMBER  CHAR_LITERAL  STRING_LITERAL  !  &  (  *  +  ++  -  --  ::  ;  [  {  ~  bool  char  class  const  const_cast  delete  do  double  dynamic_cast  enum  explicit  extern  float  for  friend  if  inline  int  long  mutable  namespace  new  operator  register  reinterpret_cast  short  signed  sizeof  static  static_cast  stencil  struct  switch  template  this  throw  typedef  typeid  typename  union  unsigned  using  virtual  void  volatile  wchar_t  while
+      self.set_19 = self.alloc ([1, 2, 3, 4, 5, 8, 12, 15, 17, 19, 20, 23, 24, 34, 35, 47, 53, 58, 59, 63, 64, 65, 66, 69, 71, 72, 74, 75, 77, 78, 79, 81, 82, 83, 84, 85, 87, 88, 90, 91, 92, 93, 94, 96, 97, 98, 99, 100, 101, 102, 104, 105, 106, 108, 109, 110, 111, 112, 113, 114, 115, 116, 117, 118]) #  IDENT  NUMBER  REAL_NUMBER  CHAR_LITERAL  STRING_LITERAL  !  &  (  *  +  ++  -  --  ::  ;  [  {  ~  bool  char  class  const  const_cast  delete  double  dynamic_cast  enum  explicit  float  for  friend  if  inline  int  long  mutable  new  operator  private  protected  public  register  reinterpret_cast  short  signed  sizeof  static  static_cast  stencil  struct  template  this  throw  typedef  typeid  typename  union  unsigned  using  virtual  void  volatile  wchar_t  while
+      self.set_20 = self.alloc ([1, 34, 59, 63, 64, 65, 71, 75, 77, 82, 83, 84, 85, 88, 93, 96, 97, 99, 104, 110, 112, 114, 115, 116, 117]) #  IDENT  ::  bool  char  class  const  double  explicit  float  inline  int  long  mutable  operator  register  short  signed  static  template  typename  unsigned  virtual  void  volatile  wchar_t
 
    def on_binary_expr (self, item) :
       pass
@@ -3129,8 +2992,9 @@ functionDeclarator = 6
 # CmmContKind in CmmContSpecifier
 
 # CmmTemplateParamKind in CmmTemplateParam
-templateTypeParam = 0
-templateCommonParam = 1
+templateParam = 0
+templateTypeParam = 1
+templateCommonParam = 2
 
 # CmmModernCastExprCast_kind in CmmModernCastExpr
 dynamicCast = 0
@@ -3159,7 +3023,7 @@ class CmmBasic (object) :
    def __init__ (self) :
       self.src_file = 0
       self.src_line = 0
-      self.src_column = 0
+      self.src_col = 0
 
 class CmmCommon (CmmBasic) :
    _fields_ = []
@@ -3252,29 +3116,33 @@ class CmmSimpleItem (CmmDecl) :
       self.attr = None
       self.kind = simpleItem
 
-class CmmDeclarator (object) :
+class CmmDeclarator (CmmBasic) :
    _fields_ = []
    _tag_low_ = pointerDeclarator
    _tag_high_ = functionDeclarator
    def __init__ (self) :
+      super (CmmDeclarator, self).__init__ ()
       self.kind = 0
 
-class CmmPtrSpecifier (object) :
+class CmmPtrSpecifier (CmmBasic) :
    _fields_ = []
    def __init__ (self) :
+      super (CmmPtrSpecifier, self).__init__ ()
       self.kind = 0
 
-class CmmContSpecifier (object) :
+class CmmContSpecifier (CmmBasic) :
    _fields_ = []
    def __init__ (self) :
+      super (CmmContSpecifier, self).__init__ ()
       self.kind = 0
 
-class CmmTemplateParam (object) :
+class CmmTemplateParam (CmmBasic) :
    _fields_ = []
-   _tag_low_ = templateTypeParam
+   _tag_low_ = templateParam
    _tag_high_ = templateCommonParam
    def __init__ (self) :
-      self.kind = 0
+      super (CmmTemplateParam, self).__init__ ()
+      self.kind = templateParam
 
 class CmmExtensionStat (CmmStat) :
    _fields_ = []
@@ -3348,9 +3216,10 @@ class CmmStringValue (CmmExpr) :
       self.items = [ ]
       self.kind = stringValue
 
-class CmmStringCont (object) :
+class CmmStringCont (CmmBasic) :
    _fields_ = []
    def __init__ (self) :
+      super (CmmStringCont, self).__init__ ()
       self.value = ""
 
 class CmmThisExpr (CmmExpr) :
@@ -3445,9 +3314,10 @@ class CmmPostDecExpr (CmmExpr) :
       self.left = None
       self.kind = postDecExpr
 
-class CmmExprList (object) :
+class CmmExprList (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmExprList, self).__init__ ()
       self.items = [ ]
 
 class CmmIncExpr (CmmUnaryExpr) :
@@ -3522,16 +3392,18 @@ class CmmNewExpr (CmmUnaryExpr) :
       self.init_list = None
       self.kind = newExpr
 
-class CmmNewTypeId (object) :
+class CmmNewTypeId (CmmBasic) :
    _fields_ = ["type_spec", "ptr", "items"]
    def __init__ (self) :
+      super (CmmNewTypeId, self).__init__ ()
       self.type_spec = None
       self.ptr = None
       self.items = [ ]
 
-class CmmNewArrayLimit (object) :
+class CmmNewArrayLimit (CmmBasic) :
    _fields_ = ["value"]
    def __init__ (self) :
+      super (CmmNewArrayLimit, self).__init__ ()
       self.value = None
 
 class CmmDeleteExpr (CmmUnaryExpr) :
@@ -3718,9 +3590,10 @@ class CmmReferenceDeclator (CmmDeclarator) :
       self.inner_declarator = None
       self.kind = referenceDeclarator
 
-class CmmCvSpecifier (object) :
+class CmmCvSpecifier (CmmBasic) :
    _fields_ = []
    def __init__ (self) :
+      super (CmmCvSpecifier, self).__init__ ()
       self.cv_const = False
       self.cv_volatile = False
 
@@ -3763,14 +3636,15 @@ class CmmFunctionDeclarator (CmmDeclarator) :
       self.exception_spec = None
       self.kind = functionDeclarator
 
-class CmmPtrSpecifierSect (object) :
+class CmmPtrSpecifierSect (CmmBasic) :
    _fields_ = []
    def __init__ (self) :
-      pass
+      super (CmmPtrSpecifierSect, self).__init__ ()
 
-class CmmStatSect (object) :
+class CmmStatSect (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmStatSect, self).__init__ ()
       self.items = [ ]
 
 class CmmSimpleDecl (CmmDecl) :
@@ -3789,21 +3663,23 @@ class CmmDotsParam (CmmStat) :
       super (CmmDotsParam, self).__init__ ()
       self.kind = dotsParam
 
-class CmmTypeId (object) :
+class CmmTypeId (CmmBasic) :
    _fields_ = ["type_spec", "declarator"]
    def __init__ (self) :
+      super (CmmTypeId, self).__init__ ()
       self.type_spec = None
       self.declarator = None
 
-class CmmInitializer (object) :
+class CmmInitializer (CmmBasic) :
    _fields_ = ["value"]
    def __init__ (self) :
+      super (CmmInitializer, self).__init__ ()
       self.value = None
 
-class CmmInitItem (object) :
+class CmmInitItem (CmmBasic) :
    _fields_ = []
    def __init__ (self) :
-      pass
+      super (CmmInitItem, self).__init__ ()
 
 class CmmInitSimple (CmmInitItem) :
    _fields_ = ["inner_expr"]
@@ -3817,19 +3693,22 @@ class CmmInitList (CmmInitItem) :
       super (CmmInitList, self).__init__ ()
       self.items = [ ]
 
-class CmmAttr (object) :
+class CmmAttr (CmmBasic) :
    _fields_ = ["attr_expr"]
    def __init__ (self) :
+      super (CmmAttr, self).__init__ ()
       self.attr_expr = None
 
-class CmmAttrGroup (object) :
+class CmmAttrGroup (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmAttrGroup, self).__init__ ()
       self.items = [ ]
 
-class CmmAttrSect (object) :
+class CmmAttrSect (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmAttrSect, self).__init__ ()
       self.items = [ ]
 
 class CmmNamespaceDecl (CmmDecl) :
@@ -3881,14 +3760,16 @@ class CmmEnumDecl (CmmDecl) :
       self.enum_items = None
       self.kind = enumDecl
 
-class CmmEnumSect (object) :
+class CmmEnumSect (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmEnumSect, self).__init__ ()
       self.items = [ ]
 
-class CmmEnumItem (object) :
+class CmmEnumItem (CmmBasic) :
    _fields_ = ["simp_name", "init_value"]
    def __init__ (self) :
+      super (CmmEnumItem, self).__init__ ()
       self.simp_name = None
       self.init_value = None
 
@@ -3910,32 +3791,37 @@ class CmmMemberVisibility (CmmDecl) :
       self.access = 0
       self.kind = visibilityDecl
 
-class CmmBaseSect (object) :
+class CmmBaseSect (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmBaseSect, self).__init__ ()
       self.items = [ ]
 
-class CmmBaseItem (object) :
+class CmmBaseItem (CmmBasic) :
    _fields_ = ["from_cls"]
    def __init__ (self) :
+      super (CmmBaseItem, self).__init__ ()
       self.a_virtual = False
       self.access = 0
       self.from_cls = None
 
-class CmmCtorInitializer (object) :
+class CmmCtorInitializer (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmCtorInitializer, self).__init__ ()
       self.items = [ ]
 
-class CmmMemberInitializer (object) :
+class CmmMemberInitializer (CmmBasic) :
    _fields_ = ["simp_name", "params"]
    def __init__ (self) :
+      super (CmmMemberInitializer, self).__init__ ()
       self.simp_name = None
       self.params = None
 
-class CmmConvSpec (object) :
+class CmmConvSpec (CmmBasic) :
    _fields_ = ["type_spec", "ptr_spec"]
    def __init__ (self) :
+      super (CmmConvSpec, self).__init__ ()
       self.type_spec = None
       self.ptr_spec = None
 
@@ -4005,9 +3891,10 @@ class CmmStencilDecl (CmmDecl) :
       self.members = None
       self.kind = stencilDecl
 
-class CmmTemplateParamSect (object) :
+class CmmTemplateParamSect (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmTemplateParamSect, self).__init__ ()
       self.items = [ ]
 
 class CmmTemplateTypeParam (CmmTemplateParam) :
@@ -4029,14 +3916,16 @@ class CmmTemplateNormalParam (CmmTemplateParam) :
       self.init = None
       self.kind = templateCommonParam
 
-class CmmTemplateArgSect (object) :
+class CmmTemplateArgSect (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmTemplateArgSect, self).__init__ ()
       self.items = [ ]
 
-class CmmTemplateArg (object) :
+class CmmTemplateArg (CmmBasic) :
    _fields_ = ["value"]
    def __init__ (self) :
+      super (CmmTemplateArg, self).__init__ ()
       self.value = None
 
 class CmmTryStat (CmmStat) :
@@ -4047,14 +3936,16 @@ class CmmTryStat (CmmStat) :
       self.handlers = None
       self.kind = tryStat
 
-class CmmHandlerSect (object) :
+class CmmHandlerSect (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmHandlerSect, self).__init__ ()
       self.items = [ ]
 
-class CmmHandlerItem (object) :
+class CmmHandlerItem (CmmBasic) :
    _fields_ = ["type_spec", "declarator", "body"]
    def __init__ (self) :
+      super (CmmHandlerItem, self).__init__ ()
       self.type_spec = None
       self.declarator = None
       self.dots = False
@@ -4067,14 +3958,16 @@ class CmmThrowExpr (CmmUnaryExpr) :
       self.inner_expr = None
       self.kind = throwExpr
 
-class CmmExceptionSect (object) :
+class CmmExceptionSect (CmmBasic) :
    _fields_ = ["items"]
    def __init__ (self) :
+      super (CmmExceptionSect, self).__init__ ()
       self.items = [ ]
 
-class CmmExceptionItem (object) :
+class CmmExceptionItem (CmmBasic) :
    _fields_ = ["type"]
    def __init__ (self) :
+      super (CmmExceptionItem, self).__init__ ()
       self.type = None
 
 class CmmCastExpr (CmmBinaryExpr) :

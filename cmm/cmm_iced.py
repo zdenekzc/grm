@@ -56,6 +56,17 @@ compiler.extension_modules = [ sys.modules ["cmm_set"],
 # Stub hlavičky (stdio.h, stdlib.h, ...) pro #include v C-- zdrojácích.
 compiler.addInclDir (os.path.join (cmm_dir, "include"))
 
+# V tomto stromu je plna sada stubu v cmm-grm/include (cmm-grm-py/include
+# ma jen zakladni ctyri); pouzij ji, pokud existuje.
+_grm_incl = os.path.abspath (os.path.join (cmm_dir, "..", "cmm-grm", "include"))
+if os.path.isdir (_grm_incl) :
+   compiler.addInclDir (_grm_incl)
+
+# Diagnostika prekladace a backendu jde na stderr; stdout patri programu
+# (printf z JIT). Diky tomu je stdout cisty vystup bez disassembleru.
+real_stdout = sys.stdout
+sys.stdout = sys.stderr
+
 compiler.openFile (inputFileName)
 compiler.compile_program ()
 print ("COMPILE OK")

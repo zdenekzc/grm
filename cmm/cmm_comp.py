@@ -72,7 +72,7 @@ class CmmCompiler (Parser) :
 
    def compile_program (self) :
        self.storeLocation (self.global_scope) # store file name
-       while self.token != self.eos :
+       while self.token != self.NONE :
           self.global_scope.items.append (self.parse_declaration ())
        return self.global_scope
 
@@ -823,7 +823,7 @@ class CmmCompiler (Parser) :
 
    def on_start_member_item (self, param) :
        "begin of member item - constructor is allowed here"
-       if self.token in [ self.identifier, self.keyword_virtual, self.keyword_explicit ] :
+       if self.token in [ self.IDENT, self.KEYWORD_virtual, self.KEYWORD_explicit ] :
           self.remember_constructor = True
        if self.isSeparator ("~") :
           self.remember_tilda = True
@@ -842,7 +842,7 @@ class CmmCompiler (Parser) :
 
    def on_middle_bit_not_expr (self, expr) :
        if self.remember_tilda :
-          if self.token == self.identifier :
+          if self.token == self.IDENT :
              self.remember_destructor = True
              self.remember_tilda = False # back to default value
 
@@ -894,7 +894,7 @@ class CmmCompiler (Parser) :
    def copy_location (self, target, source) :
        target.src_file = source.src_file
        target.src_line = source.src_line
-       target.src_column = source.src_column
+       target.src_col = source.src_col
        target.src_pos = source.src_pos
        target.src_end = source.src_end
        # target.src_step = source.src_step
@@ -1722,7 +1722,7 @@ class CmmQtCompiler (CmmInitCompiler) :
        if hasattr (location, "file") and hasattr (location.file, "name"):
            item.src_file = fileNameToIndex (location.file.name)
            item.src_line = location.line
-           item.src_column = location.column
+           item.src_col = location.column
 
    def clang_class (self, scope, decl) :
        name = str (decl.displayname)

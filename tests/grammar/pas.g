@@ -67,7 +67,7 @@
 < struct TBasic {
    int src_file;
    int src_line;
-   int src_column;
+   int src_col;
 } >
 
 < literals

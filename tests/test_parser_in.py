@@ -99,7 +99,7 @@ public class CmmBasic
 {
    public int src_file = 0;
    public int src_line = 0;
-   public int src_column = 0;
+   public int src_col = 0;
 }
 """
 
@@ -127,7 +127,7 @@ public class CmmBasic
 {
    public int src_file = 0;
    public int src_line = 0;
-   public int src_column = 0;
+   public int src_col = 0;
 }
 """
 
@@ -190,7 +190,7 @@ class CmmBasic
 {
    public int src_file = 0;
    public int src_line = 0;
-   public int src_column = 0;
+   public int src_col = 0;
 }
 """
 

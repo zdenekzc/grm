@@ -4518,7 +4518,7 @@ void Parser::storeLocation (CmmBasic * item)
 {
       item->src_file = getTokenFileInx ();
       item->src_line = getTokenLine ();
-      item->src_column = getTokenCol ();
+      item->src_col = getTokenCol ();
 }
 
 void Parser::on_binary_expr (CmmBasic * item)

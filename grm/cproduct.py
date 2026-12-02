@@ -3,11 +3,16 @@
 
 from __future__ import print_function
 
+import os
+
 if __name__ == "__main__" :
-   import os, sys
+   import sys
    work_dir = os.path.abspath (sys.path [0])
-   module_dir = os.path.join (work_dir, "..", "code")
-   sys.path.insert (1, module_dir)
+   # podpurne moduly generatoru: grm/code (v projektu), jinak ../code (simple-view)
+   code_dir = os.path.join (work_dir, "code")
+   if os.path.isdir (code_dir) :
+      sys.path.insert (1, code_dir)
+   sys.path.insert (1, os.path.join (work_dir, "..", "code"))
 
 from grammar import Grammar, Rule, Expression, Alternative, Ebnf, Nonterminal, Terminal, Directive, Assign, Style, New, Execute
 from code_output import CodeOutput
@@ -32,20 +37,20 @@ class CProduct (CodeOutput) :
        for item in alt.items :
            if isinstance (item, Nonterminal) :
               if item.variable != "" :
-                 return self.actual_object + self.arrow + self.identifier (item.variable) + self.unequal + self.null
+                 return self.actual_object + self.arrow + item.variable + self.unequal + self.null
               elif item.add :
                  return "inx < cnt"
            elif isinstance (item, Terminal) :
               if item.multiterminal_name != "" :
-                 return self.actual_object + self.arrow + self.identifier (item.variable) + self.unequal + '"' + '"'
+                 return self.actual_object + self.arrow + item.variable + self.unequal + '"' + '"'
            elif isinstance (item, Assign) :
               value = item.value
               if value == "True" :
-                 return self.actual_object + self.arrow + self.identifier (item.variable)
+                 return self.actual_object + self.arrow + item.variable
               elif value == "False" :
-                 return self.log_not + " " + "param" + self.arrow + self.identifier (item.variable)
+                 return self.log_not + " " + "param" + self.arrow + item.variable
               else :
-                 return self.actual_object + self.arrow + self.identifier (item.variable) + self.equal + self.enumItem (grammar, value)
+                 return self.actual_object + self.arrow + item.variable + self.equal + self.enumItem (grammar, value)
        # return "unknown"
        return "false"
        # grammar.error ("Cannot find condition")
@@ -81,7 +86,8 @@ class CProduct (CodeOutput) :
               self.productFromRule (grammar, rule)
 
    def headerFromRule (self, rule) :
-       self.put_func ("send_" + rule.name, cls = self.class_name)
+       # virtual: potomek (ToCpp, ToC, ...) prepisuje send_<pravidlo> pomoci override
+       self.put_func ("send_" + rule.name, cls = self.class_name, virtual = True)
        self.put_param ("param", self.pointer (rule.rule_type))
        self.put_func_decl ()
 
@@ -181,20 +187,22 @@ class CProduct (CodeOutput) :
    def productFromNonterminal (self, grammar, item) :
        grammar.updatePosition (item)
        proc = self.ruleOrGroupName (grammar, item.rule_name)
+       if getattr (self, "start_dispatch", None) != None :
+          proc = self.ruleOrGroupName (grammar, self.start_dispatch)
 
        self.send (self.access + "send_" + proc)
        self.send ("(")
        self.send (self.actual_object)
 
        if self.actual_field != "" :
-          self.put (self.arrow + self.identifier (self.actual_field))
+          self.put (self.arrow + self.actual_field)
           dst = item.rule_ref.rule_type if item.rule_ref != None else ""
           src = self.fieldType (grammar, self.actual_owner_type, self.actual_field)
           if dst != "" and src != "" and dst != src and \
                 self.isTypeDerived (grammar, dst, src) :
              self.put (self.arrow + "conv_" + dst + " ()")
        elif item.variable :
-          self.put (self.arrow + self.identifier (item.variable))
+          self.put (self.arrow + item.variable)
           # a stored field usually has the base type (CmmDeclarator *),
           # but send_<rule> wants the concrete rule type
           dst = ""
@@ -229,23 +237,9 @@ class CProduct (CodeOutput) :
    def productFromTerminal (self, grammar, item) :
        if item.multiterminal_name != "" :
           if item.variable != "" :
-             if item.multiterminal_name == "character_literal" :
-                self.put (self.nested + "putChar (")
-             elif item.multiterminal_name == "string_literal" :
-                self.put (self.nested + "putString (")
-             else :
-                self.put (self.nested + "send (")
-             self.put (self.actual_object + self.arrow + self.identifier (item.variable))
-             if item.multiterminal_name == "character_literal" :
-                if self.vala :
-                   # value [0] is a char; putChar takes a string in Vala
-                   self.put (" [0].to_string ()")
-                elif self.java :
-                   # Java strings have no []: charAt (0) is the char
-                   self.put (".charAt (0)")
-                else :
-                   self.put (" [0]")
-             self.putLn (");")
+             # send_<primitiva> (identifier, number, ...) - virtualni, jako v cecko/cmm
+             self.putLn (self.nested + "send_" + item.multiterminal_name + " (" +
+                         self.actual_object + self.arrow + item.variable + ");")
        else :
           self.putLn (self.nested + "send (" + self.quote (item.text) + ");")
 
@@ -259,7 +253,7 @@ class CProduct (CodeOutput) :
           cond = cond + self.log_or
        rule_type = grammar.struct_dict [type_name]
        if rule_type.tag_name != "" :
-           cond = cond + self.actual_object + self.arrow + self.identifier (rule_type.tag_name) + self.equal + self.enumItem (grammar, rule_type.tag_value)
+           cond = cond + self.actual_object + self.arrow + rule_type.tag_name + self.equal + self.enumItem (grammar, rule_type.tag_value)
        else :
            cond = cond + self.is_class (self.actual_object, type_name)
        return cond
@@ -270,7 +264,7 @@ class CProduct (CodeOutput) :
    def condOrAssign (self, grammar, cond, assign) :
        if cond != "" :
           cond = cond + self.log_or
-       cond = cond + self.actual_object + self.arrow + self.identifier (assign.variable) + self.equal + self.enumItem (grammar, ssign.value)
+       cond = cond + self.actual_object + self.arrow + assign.variable + self.equal + self.enumItem (grammar, ssign.value)
        return cond
 
    def condSelectionAlternative (self, grammar, sel_alt) :
@@ -301,11 +295,24 @@ class CProduct (CodeOutput) :
               # if rule_ref.rule_mode == "select" :
               if rule_type.tag_value == "" :
                  next = True
+              # alternativa stejneho typu jako select (stat <select CmmItem>: flexible_stat
+              # s typem CmmItem) pokryva vsechny potomky: jeji tag (itemKind) neni tag
+              # potomku, takze ma byt az posledni (else)
+              if rule_ref.rule_type == rule.rule_type :
+                 next = True
            if next :
               reorder_next.append (sel_alt)
            else :
               reorder_start.append (sel_alt)
        reorder = reorder_start + reorder_next
+
+       # posledni nulovatelna alternativa (napr. continue_declarator u declarator) je
+       # vsechno, co neodpovida predchozim: jako else, stejne jako cparser.py (fd8c58a)
+       self.catch_all_alt = None
+       if reorder and getattr (reorder [-1], "nullable", False) :
+          self.catch_all_alt = reorder [-1]
+       if reorder and reorder [-1].select_ebnf == None and reorder [-1].select_nonterm.rule_ref.rule_type == rule.rule_type :
+          self.catch_all_alt = reorder [-1]
 
        self.if_cnt = 0
        for sel_alt in reorder :
@@ -350,12 +357,16 @@ class CProduct (CodeOutput) :
        self.if_cnt = self.if_cnt + 1
 
    def codeSimpleSelection (self, grammar, rule, sel_alt) :
-       self.addElse ()
-       self.put_if ()
-       cond = self.condSelectionAlternative (grammar, sel_alt)
-       self.send (cond)
-       self.put_then ()
-       self.put_begin ()
+       if sel_alt is getattr (self, "catch_all_alt", None) and self.if_cnt > 0 :
+          self.send ("else")
+          self.put_begin ()
+       else :
+          self.addElse ()
+          self.put_if ()
+          cond = self.condSelectionAlternative (grammar, sel_alt)
+          self.send (cond)
+          self.put_then ()
+          self.put_begin ()
        self.codeChangeType (sel_alt.select_nonterm.rule_ref.rule_type)
        for item in sel_alt.items :
            self.productFromItem (grammar, rule, item)
@@ -409,7 +420,7 @@ class CProduct (CodeOutput) :
           grammar.error ("Missing tag value")
        self.addElse ()
        self.put_if ()
-       self.send ("param" + self.arrow + self.identifier (assign.variable) + self.equal + self.enumItem (grammar, assign.value))
+       self.send ("param" + self.arrow + assign.variable + self.equal + self.enumItem (grammar, assign.value))
        self.put_then ()
        self.put_begin ()
 
@@ -446,7 +457,13 @@ class CProduct (CodeOutput) :
 
        if not skip :
           for item in start_items :
+              # zacatek pokracovani (int a[2][3]): stored inner je take pokracovani
+              # tohoto pravidla (pole v poli), ne jen zacatek - posli ho pres send_<pravidlo>,
+              # ktere se rozhodne podle kind (send_entry_declarator to nezvladne)
+              if item.rule_ref != None and item.rule_ref.rule_type == rule.rule_type :
+                 self.start_dispatch = rule.name
               self.productFromItem (grammar, rule, item)
+              self.start_dispatch = None
 
        self.actual_field = ""
 
@@ -533,7 +550,7 @@ class CProduct (CodeOutput) :
        return type
 
    def headerFromGroup (self, group) :
-       self.putLn ("void " + "send_" + group.group_name + " (" + self.groupType (group) + " * param);")
+       self.putLn ("virtual void " + "send_" + group.group_name + " (" + self.groupType (group) + " * param);")
 
    def productFromGroup (self, grammar, group) :
        proc = "send_" + group.group_name
@@ -569,7 +586,7 @@ class CProduct (CodeOutput) :
 
    def paramIsType (self, grammar, type) :
        if getattr (type, "tag_name", "") != "" :
-          self.put ("param" + self.arrow + self.identifier (type.tag_name) + self.equal + self.enumItem (grammar, type.tag_value))
+          self.put ("param" + self.arrow + type.tag_name + self.equal + self.enumItem (grammar, type.tag_value))
        else :
           self.put ("param" + self.arrow + "conv_" + getattr (type, "rule_type", "")  + "()" + self.unequal + self.null) # !?
 
@@ -603,6 +620,11 @@ class CProduct (CodeOutput) :
              self.put_local ("int", "cnt", "param0" + self.arrow + "items" + self.vector_size ())
           if rule.store_name != "" :
              self.codeStore (grammar, rule)
+          # postfixovy uzel (index_expr, call_expr, post_inc_expr, ...): <store left:CmmExpr>
+          # je operand pred operatorem; choose ho do send_expr nepise (codeStore nema store_orig)
+          if rule.store_name != "" and rule.store_from == None and rule.store_type == "CmmExpr" \
+             and self.isTypeDerived (grammar, rule.rule_type, "CmmPostfixExpr") :
+             self.putLn (self.access + "send_expr (param0" + self.arrow + rule.store_name + ");")
           self.productFromExpression (grammar, rule, rule.expr)
           self.actual_object = "param"
           self.put_end ()
@@ -624,7 +646,7 @@ class CProduct (CodeOutput) :
 
    def putStore (self, grammar, rule, r) :
        proc = self.ruleOrGroupName (grammar, r.name)
-       expr = "param0" + self.arrow + self.identifier (rule.store_name)
+       expr = "param0" + self.arrow + rule.store_name
        # the field is usually stored with the base type (CmmDeclarator *);
        # send_<rule> wants the concrete rule type
        dst = getattr (r, "rule_type", "")
@@ -674,16 +696,14 @@ class CProduct (CodeOutput) :
               self.put_then ()
 
               self.incIndent ()
-              self.putLn (self.access + "send_" + artificial.call_name + " (param);")
+              # parametr ma typ konkretni struktury (CmmWordStat), ne skupiny (CmmArtificialStat)
+              self.putLn (self.access + "send_" + artificial.call_name + " ((" + artificial.struct_name + " *) param);")
               self.decIndent ()
 
    def artificialFunctions (self, grammar, group) :
        for artificial in group.artificial_list :
-           # cls is required, otherwise the function is registered on the
-           # root and never printed (send_<artificial> stayed undefined in
-           # C++/C# and Vala)
-           self.put_func ("send_" + artificial.call_name, cls = self.class_name)
-           self.put_param ("param", self.pointer (self.groupType (group)))
+           self.put_func("send_" + artificial.call_name, cls = self.class_name)
+           self.put_param ("param", self.pointer (artificial.struct_name))
            self.put_func_body ()
            func = artificial.func_name
            if func != "" :
@@ -709,6 +729,11 @@ class CProduct (CodeOutput) :
        self.product_header = "product.h"
        self.super_name = "Output"
        self.class_name = "Product"
+       # projektove volby (prikazova radka)
+       self.members_dir = ""      # adresar s <Class>.inc (rucne psane cleny)
+       self.members_include = ""  # cesta do #include (od adresare hlavicky)
+       self.ns_open = ""          # napr. OPEN_NAMESPACE
+       self.ns_close = ""         # napr. CLOSE_NAMESPACE
 
    # -----------------------------------------------------------------------
 
@@ -726,6 +751,7 @@ class CProduct (CodeOutput) :
 
        self.productFromRules (grammar)
        self.productFromGroups (grammar)
+       self.multiterminalFunctions (grammar)
 
        self.put_method_declarations (self.class_name)
        self.put_class_end ()
@@ -748,6 +774,7 @@ class CProduct (CodeOutput) :
 
        self.productFromRules (grammar)
        self.productFromGroups (grammar)
+       self.multiterminalFunctions (grammar)
 
        self.put_method_declarations (self.class_name)
        self.put_class_end ()
@@ -786,6 +813,7 @@ class CProduct (CodeOutput) :
                self.putLn ("void send_" + artificial.call_name +
                            " (" + self.groupType (group) + " * param);")
 
+       self.multiterminalFunctions (grammar)
        self.put_method_declarations (self.class_name)
 
        self.put_class_end ()
@@ -810,6 +838,7 @@ class CProduct (CodeOutput) :
 
        self.productFromRules (grammar)
        self.productFromGroups (grammar)
+       self.multiterminalFunctions (grammar)
 
        self.put_method_declarations (self.class_name)
        self.put_class_end ()
@@ -828,6 +857,7 @@ class CProduct (CodeOutput) :
 
        self.productFromRules (grammar)
        self.productFromGroups (grammar)
+       self.multiterminalFunctions (grammar)
 
        self.put_method_declarations (self.class_name)
        self.put_class_end ()
@@ -844,6 +874,7 @@ class CProduct (CodeOutput) :
 
        self.productFromRules (grammar)
        self.productFromGroups (grammar)
+       self.multiterminalFunctions (grammar)
 
        self.put_method_declarations (self.class_name)
        self.put_class_end ()
@@ -862,6 +893,10 @@ class CProduct (CodeOutput) :
        self.putLn ("#include " + quoteString (self.parser_header))
        self.putLn ()
 
+       if self.ns_open != "" :
+          self.putLn (self.ns_open)
+          self.putLn ()
+
        for rule in grammar.rules :
            self.setupGroup (grammar, rule)
 
@@ -875,17 +910,32 @@ class CProduct (CodeOutput) :
 
        for group in grammar.group_list :
            self.headerFromGroup (group)
+
+       # send_<artificial> (word_stat, text_stat, ...) - deklarace s typem struktury
+       # (jako tela z artificialFunctions); deklarace s typem skupiny (CmmArtificialStat *)
+       # z grm by zustala bez tela - cmm by na ni pri vyberu pretizeni navazal volani
+       # send_text_stat ((CmmTextStat *) param) a samopreklad by nesel slinkovat
+       for group in grammar.group_list :
            for artificial in group.artificial_list :
-               # send_<artificial> is called from send_<group> in the
-               # .cpp; the declaration has to be here (the implementations
-               # come from artificialFunctions () in productFromGroups).
-               self.putLn ("void send_" + artificial.call_name +
-                           " (" + self.groupType (group) + " * param);")
+              self.putLn ("   virtual void send_" + artificial.call_name +
+                          " (" + artificial.struct_name + " * param);")
+
+       # send_<primitiva> (identifier, number, ...) - deklarace
+       for name in grammar.multiterminals :
+           self.putLn ("   virtual void send_" + name + " (string param);")
 
        self.put_method_declarations (self.class_name)
 
+       if self.members_dir != "" :
+          inc_file = os.path.join (self.members_dir, self.class_name + ".inc")
+          if os.path.isfile (inc_file) :
+             self.putLn ("#include " + self.quote (self.members_include + "/" + self.class_name + ".inc"))
+
        # if not self.c :
        self.put_class_end ()
+
+       if self.ns_close != "" :
+          self.putLn (self.ns_close)
 
        self.put_header_endif (header_symbol)
 
@@ -895,10 +945,27 @@ class CProduct (CodeOutput) :
        self.putLn ("#include " + quoteString (self.product_header))
        self.putLn ()
 
+       if self.ns_open != "" :
+          self.putLn (self.ns_open)
+          self.putLn ()
+
        self.productFromRules (grammar)
        self.productFromGroups (grammar)
+       self.multiterminalFunctions (grammar)
 
        self.put_method_implementations (self.class_name)
+
+       if self.ns_close != "" :
+          self.putLn (self.ns_close)
+
+   def multiterminalFunctions (self, grammar) :
+       # send_<primitiva>: zakladni vypis textu (prepsatelne v potomkovi)
+       for name in grammar.multiterminals :
+           self.put_func ("send_" + name, cls = self.class_name)
+           self.put_param ("param", "string")
+           self.put_func_body ()
+           self.putLn (self.nested + "send (param);")
+           self.put_func_end ()
 
 # --------------------------------------------------------------------------
 
@@ -923,6 +990,11 @@ if __name__ == "__main__" :
    options.add_option ("--class",  dest="class_name", default = "", action="store", help="Product class name")
    options.add_option ("--super",  dest="super_name", default = "", action="store", help="Base class of the product")
 
+   # projektove volby (boef: trida CmmProduct nad TextOutput)
+   options.add_option ("--members", dest="members_dir", default = "", action="store", help="Directory with per-class <Class>.inc members")
+   options.add_option ("--namespace-open", dest="ns_open", default = "", action="store", help="Line after includes (e.g. OPEN_NAMESPACE)")
+   options.add_option ("--namespace-close", dest="ns_close", default = "", action="store", help="Line before #endif / at end (e.g. CLOSE_NAMESPACE)")
+
    (opts, args) = options.parse_args ()
 
    if len (args) == 0 :
@@ -938,6 +1010,10 @@ if __name__ == "__main__" :
    grammar.openFile (inputFileName)
    grammar.parseRules ()
    grammar.close ()
+
+   # nullable pro alternativy select (codeSelect): stejny vypocet jako cparser.py
+   from symbols import nullableRules
+   nullableRules (grammar)
 
    product = CProduct ()
 
@@ -969,6 +1045,22 @@ if __name__ == "__main__" :
 
    if opts.parser != "" :
       product.parser_header = os.path.basename (opts.parser)
+
+   if opts.class_name != "" :
+      product.class_name = opts.class_name
+   if opts.super_name != "" :
+      product.super_name = opts.super_name
+   product.ns_open = opts.ns_open
+   product.ns_close = opts.ns_close
+
+   if opts.members_dir != "" :
+      product.members_dir = opts.members_dir
+      if headerFileName != "" :
+         header_dir = os.path.dirname (os.path.abspath (headerFileName))
+      else :
+         header_dir = os.getcwd ()
+      product.members_include = os.path.relpath (
+         os.path.abspath (opts.members_dir), header_dir).replace (os.sep, "/")
 
    product.ns = ""
    if opts.ns != "" :

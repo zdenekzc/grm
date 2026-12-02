@@ -26,7 +26,7 @@ class PasParser (ToParser) :
        self.putLn ("begin")
        self.incIndent ()
        if len (dictionary) == 0 :
-          self.putLn ("token := " + "keyword_" + name + ";")
+          self.putLn ("token := " + "KEYWORD_" + name + ";")
        else :
           self.printKeywordDictionary (dictionary, inx+1, name)
        self.decIndent ()
@@ -1085,7 +1085,7 @@ class PasParser (ToParser) :
           if item.variable != "" :
              self.put (item.current_result+ "." + item.variable + " := ")
 
-          name = symbol.ident
+          name = item.multiterminal_name
           if name == "identifier" :
              func = "readIdent"
           elif name == "number" :

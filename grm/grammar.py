@@ -29,6 +29,7 @@ class Rule (object) :
        self.subst_group = None
 
        self.start = False
+       self.primitive = False
        self.add_used = False
        self.product_types = [ ]
        self.actual_type = "" # local
@@ -209,6 +210,7 @@ class ArtificialDecl (object) :
        self.group_name = ""
        self.call_name = ""
        self.struct_name = ""
+       self.super_name = ""
        self.func_name = ""
 
 # --------------------------------------------------------------------------
@@ -266,6 +268,7 @@ class Method (object) :
         self.no_param = False
         self.is_bool = False
         self.rule_name = ""
+        self.rule_list = [ ]
 
 class Typedef (object) :
     def __init__ (self) :
@@ -287,6 +290,9 @@ class Grammar (Lexer) :
 
    def __init__ (self) :
        super (Grammar, self).__init__ ()
+       # v gramatice jsou #include jen text (napr. v extension { ... });
+       # nechtene je zpracovavat jako vstup
+       self.ignore_all_includes = True
        self.rules = [ ]
        self.multiterminals = [ "identifier",
                                "number",
@@ -383,11 +389,27 @@ class Grammar (Lexer) :
 
        if super_type_name != "" :
           if type.super_type != None and type.super_type.type_name != super_type_name :
-             self.error ("Super type for " + type.type_name + " already defined")
+             if getattr (type, "super_default", False) :
+                # drive doplnena vychozi baze (koren) -> nahradit explicitni
+                old = type.super_type
+                if type in old.sub_types :
+                   old.sub_types.remove (type)
+                type.super_type = None
+             else :
+                self.error ("Super type for " + type.type_name + " already defined")
           if type.super_type == None :
              super_type = self.declareStruct (super_type_name)
              type.super_type = super_type
              super_type.sub_types.append (type)
+          type.super_default = False
+       elif type.super_type == None and len (self.struct_list) > 0 \
+             and self.struct_list [0] is not type :
+          # implicitni trida bez uvedene baze -> koren gramatiky (CmmBasic);
+          # pozdejsi explicitni baze ji muze nahradit (super_default)
+          root = self.struct_list [0]
+          type.super_type = root
+          root.sub_types.append (type)
+          type.super_default = True
 
        # if type (with super_type) was already in struct_list, correct struct_list
        if type.super_type != None :
@@ -504,7 +526,7 @@ class Grammar (Lexer) :
           t = t.super_type
 
        while t != None :
-          if t.tag_defined != "" :
+          if t.tag_defined != "" and t.tag_defined != field_name :
              self.error ("Struct " + t.type_name + " already has defined tag " + t.tag_defined)
           t = t.super_type
 
@@ -726,6 +748,9 @@ class Grammar (Lexer) :
           self.error ("Cannot register " + method_name + ", rule " + rule_name + "has already registered method " + func_dict [rule_name])
        func_dict [rule_name] = method_name
        self.check_rules.append (rule_name)
+       method = self.method_dict.get (method_name, None)
+       if method != None and rule_name not in method.rule_list :
+          method.rule_list.append (rule_name)
 
    def rememberMethod (self, func_dict, method_name) :
        cont = True
@@ -742,11 +767,50 @@ class Grammar (Lexer) :
           func = self.method_dict [func_name]
           func.rule_name = rule_name
 
+   def commonSuperType (self, type_a, type_b) :
+       chain = [ ]
+       t = self.struct_dict.get (type_a, None)
+       while t != None :
+          chain.append (t.type_name)
+          t = t.super_type
+       t = self.struct_dict.get (type_b, None)
+       while t != None :
+          if t.type_name in chain :
+             return t.type_name
+          t = t.super_type
+       return ""
+
    def completeMethods (self) :
        for func in self.method_list :
            if func.rule_name != "" :
               rule = self.rule_dict [func.rule_name]
               func.param_type = rule.rule_type
+           elif func.param_type == "" and func.rule_list :
+              # metoda pro vice pravidel (execute_on_choose): spolecny predchudce
+              common = ""
+              for rule_name in func.rule_list :
+                 rule_type = self.rule_dict [rule_name].rule_type
+                 if rule_type == "" :
+                    continue
+                 if common == "" :
+                    common = rule_type
+                 else :
+                    common = self.commonSuperType (common, rule_type)
+              if common != "" :
+                 func.param_type = common
+
+           # stejny hook z vice pravidel: nyni jsou vsechny tridy deklarovane,
+           # zvol spolecneho predchudce (jako gram) misto CmmBasic
+           types = getattr (func, "param_types", None)
+           if types is not None and len (types) > 1 and not getattr (func, "no_param", False) :
+              common = ""
+              for type_name in sorted (types) :
+                 if common == "" :
+                    common = type_name
+                 else :
+                    common = self.commonSuperType (common, type_name)
+              if common != "" :
+                 func.param_type = common
 
    def rememberMethods (self, begin_func, end_func) :
        cont = True
@@ -889,15 +953,124 @@ class Grammar (Lexer) :
                    stop = True
           self.checkSeparator ('}')
 
+   def normalizeFieldType (self, field_type) :
+       "gram nazvy typu -> grm ekvivalenty"
+       if field_type == "string" :
+          return "str"
+       if field_type == "uchar" :
+          return "utiny"
+       return field_type
+
+   def skipSemicolon (self) :
+       if self.isSeparator (';') :
+          self.nextToken ()
+
+   def skipToSemicolon (self) :
+       "preskoci deklaraci do ';' (vcetne), s ohledem na zavorky"
+       depth = 0
+       while not self.isEndOfSource () :
+          if depth == 0 and self.isSeparator (';') :
+             self.nextToken ()
+             return
+          text = self.tokenText
+          if text in ("(", "[", "{", "<") :
+             depth = depth + 1
+          elif text in (")", "]", "}", ">") :
+             if depth > 0 :
+                depth = depth - 1
+          self.nextToken ()
+       self.error ("; expected")
+
+   def structMember (self, class_type, type_name) :
+       "jeden clen tela struct (gram i grm syntaxe)"
+       if self.isKeyword ("enum") :
+          self.enumDeclaration (class_type)
+          self.checkSeparator (';')
+          return
+
+       # public: / private: / protected: (gram)
+       if self.isKeyword ("public") or self.isKeyword ("private") or self.isKeyword ("protected") :
+          self.nextToken ()
+          if self.isSeparator (':') :
+             self.nextToken ()
+          return
+
+       is_list = False
+       if self.isKeyword ("list") : # grm: list T *
+          self.nextToken ()
+          is_list = True
+
+       field_type = self.readIdentifier ("Type identifier expected")
+       if self.isSeparator (":") :
+          self.nextToken ()
+          self.checkSeparator (":")
+          field_type = field_type + "::" + self.readIdentifier ("Type from namespace expected")
+
+       is_pointer = False
+       if self.isSeparator ("*") :
+          self.nextToken ()
+          is_pointer = True
+
+       if self.isSeparator ('<') and not is_pointer :
+          if field_type == "Dictionary" :
+             # Dictionary <K, V> grm neumi - pole dodava rucne psany .inc
+             self.skipToSemicolon ()
+             return
+          # Sequence < T * > (gram) -> list T
+          self.nextToken ()
+          inner = self.readIdentifier ("Type identifier expected")
+          if self.isSeparator (":") :
+             self.nextToken ()
+             self.checkSeparator (":")
+             inner = inner + "::" + self.readIdentifier ("Type from namespace expected")
+          if self.isSeparator ("*") :
+             self.nextToken ()
+          self.checkSeparator ('>')
+          field_type = inner
+          is_list = True
+
+       field_name = self.readIdentifier ("Field identifier expected")
+
+       if self.isSeparator ('(') :
+          self.skipToSemicolon () # deklarace metody - telo je rucne
+          return
+
+       if self.isSeparator ('=') :
+          self.nextToken ()
+          self.skipToSemicolon () # inicializator preskocime
+       else :
+          self.checkSeparator (';')
+
+       field_type = self.normalizeFieldType (field_type)
+       field = self.declareField (type_name, field_name, field_type,
+                                  is_list = is_list, hidden = True)
+
+       known_types = ("bool", "enum", "int", "str", "ptr", "list", "tiny",
+                      "utiny", "short", "ushort", "uint", "ulong", "long", "char")
+       field.is_raw = (not is_list and not is_pointer
+                       and field_type not in known_types
+                       and field_type not in self.struct_dict
+                       and field_type not in self.typedef_dict)
+
    def structDirective (self) :
        type_name = self.readIdentifier ("Type identifier expected")
        super_type = ""
        if self.isSeparator (':') :
           self.nextToken ()
+          if self.isKeyword ("public") or self.isKeyword ("protected") or self.isKeyword ("private") :
+             self.nextToken () # gram: struct X : public Base
           super_type = self.readIdentifier ("Super-type identifier expected")
        class_type = self.declareStruct (type_name, super_type)
 
-       if self.isSeparator (',') :
+       # gram: struct X : Base <kind = K> { } ; grm: < struct X : Base, kind = K { } >
+       if self.isSeparator ('<') :
+          self.nextToken ()
+          tag_name = self.readIdentifier ("Tag identifier expected")
+          self.checkSeparator ('=')
+          tag_value = self.readIdentifier ("Tag value expected")
+          self.declareTagField (type_name, tag_name, tag_value)
+          self.checkSeparator ('>')
+       elif self.isSeparator (',') :
           self.nextToken ()
           tag_name = self.readIdentifier ("Tag identifier expected")
           self.checkSeparator ('=')
@@ -907,30 +1080,9 @@ class Grammar (Lexer) :
        if self.isSeparator ('{') :
           self.nextToken ()
           while not self.isSeparator ('}') :
-             if self.isKeyword ("enum") :
-                self.enumDeclaration (class_type)
-             else :
-                is_list = False;
-                if self.isKeyword ("list") :
-                   self.nextToken ()
-                   is_list = True
-                field_type = self.readIdentifier ("Type identifier expected")
-                compound = True
-                if self.isSeparator (":") :
-                   self.nextToken ()
-                   self.checkSeparator (":")
-                   field_type = field_type + "::" + self.readIdentifier ("Type from namespace expected")
-                   compound = True
-                if self.isSeparator ("*") :
-                   self.nextToken ()
-                   if not compound and field_type not in self.typedef_dict :
-                      self.declareStruct (field_type)
-                field_name = self.readIdentifier ("Field identifier expected")
-                self.declareField (type_name, field_name, field_type, is_list = is_list, hidden = True)
-             self.checkSeparator (';')
+             self.structMember (class_type, type_name)
           self.checkSeparator ('}')
-       # if self.isSeparator (';') :
-       #    self.nextToken ()
+       self.skipSemicolon () # gram: struct ... { ... };
 
    # -- groups --
 
@@ -980,9 +1132,14 @@ class Grammar (Lexer) :
 
    def groupDirective (self) :
        " < group expression reuse ( CmmExpr ) > "
-       " < group statement  rewrite ( CmmStat ) include (stat, declaration) exclude ( nested_stat ) > "
+       " group statement { rewrite ( CmmStat ) include (stat, declaration) exclude ( nested_stat ) } "
        group = GroupDecl ()
        group.group_name = self.readIdentifier ("Group identifier expected")
+
+       closing = '>'
+       if self.isSeparator ('{') : # gram format
+          self.nextToken ()
+          closing = '}'
 
        if self.isKeyword ("rewrite") :
           self.nextToken ()
@@ -993,7 +1150,7 @@ class Grammar (Lexer) :
           self.nextToken ()
           group.from_type = self.readStructureName (parenthesis = True)
 
-       while not self.isSeparator ('>') :
+       while not self.isSeparator (closing) :
           if self.isKeyword ("include") :
              self.nextToken ()
              group.include_list = self.readRuleList ()
@@ -1021,25 +1178,38 @@ class Grammar (Lexer) :
 
    def artificialDirective (self) :
        " < artificial statement, text_stat, CmmTextStat > "
+       " artificial { statement, text_stat, CmmTextStat, kind = textStat } "
        artificial = ArtificialDecl ()
        group = self.readGroup ()
        group.artificial_list.append (artificial)
        self.checkSeparator (',')
        artificial.call_name = self.readIdentifier ("Sub-rule identifier expected")
        self.checkSeparator (',')
-       artificial.struct_name = self.readStructureName ()
+       artificial.struct_name = self.readIdentifier ("Struct name expected")
+       artificial.super_name = ""
+       if self.isSeparator (':') :
+          self.nextToken ()
+          artificial.super_name = self.readIdentifier ("Super-type expected")
+       self.declareStruct (artificial.struct_name, artificial.super_name)
        if self.isSeparator (',') :
-          self.checkSeparator (',')
-          artificial.func_name = self.readIdentifier ("Function name expected")
+          self.nextToken ()
+          name = self.readIdentifier ("Function name or tag expected")
+          if self.isSeparator ('=') : # gram: kind = textStat
+             self.nextToken ()
+             value = self.readIdentifier ("Tag value expected")
+             self.declareTagField (artificial.struct_name, name, value)
+          else :
+             artificial.func_name = name
        if self.isSeparator (';') :
           self.nextToken ()
 
 
    # -- literals --
 
-   def literalDirective (self) :
+   def literalDirective (self, closing = '>') :
        " < literals LPAREN  : '(' ; RPAREN : ')' ; > "
-       while not self.isSeparator ('>') :
+       " literals { LPAREN : '(' ; RPAREN : ')' ; } "
+       while not self.isSeparator (closing) :
           literal_name = self.readIdentifier ("Identifier expected")
           self.checkSeparator (':')
           if self.isCharacter () :
@@ -1111,7 +1281,11 @@ class Grammar (Lexer) :
 
           if not self.isSeparator ('>') :
 
-             if self.isKeyword ("new") :
+             if self.isKeyword ("primitive") : # gram: <primitive>
+                rule.primitive = True
+                rule.rule_mode = "primitive"
+                self.nextToken ()
+             elif self.isKeyword ("new") :
                 rule.rule_mode = "new"
                 self.nextToken ()
              elif self.isKeyword ("modify") :
@@ -1126,19 +1300,24 @@ class Grammar (Lexer) :
              else :
                 rule.rule_mode = "new"
 
-             rule.rule_type = self.readIdentifier ("Type name expected")
+             if rule.rule_mode != "primitive" :
+                rule.rule_type = self.readIdentifier ("Type name expected")
 
-             if self.isSeparator (':') :
-                self.nextToken ()
-                rule.super_type = self.readIdentifier ("Super-type expected")
+                if self.isSeparator (':') :
+                   self.nextToken ()
+                   rule.super_type = self.readIdentifier ("Super-type expected")
 
-             if self.isSeparator (',') :
-                self.nextToken ()
-                rule.tag_name = self.readIdentifier ("Tag identifier expected")
-                self.checkSeparator ('=')
-                rule.tag_value = self.readIdentifier ("Tag value expected")
-                if rule.rule_mode != "new" :
-                   self.error ("Tag only allowed for \"new\" mode")
+                if self.isSeparator (',') :
+                   self.nextToken ()
+                   rule.tag_name = self.readIdentifier ("Tag identifier expected")
+                   self.checkSeparator ('=')
+                   rule.tag_value = self.readIdentifier ("Tag value expected")
+                   if rule.rule_mode not in ("new", "select") :
+                      self.error ("Tag only allowed for \"new\" or \"select\" mode")
+                   if rule.rule_mode == "select" :
+                      # gram: <select CmmTemplateParam, kind = templateParam>
+                      self.declareStruct (rule.rule_type)
+                      self.declareTagField (rule.rule_type, rule.tag_name, rule.tag_value)
 
           self.checkSeparator ('>')
 
@@ -1148,6 +1327,8 @@ class Grammar (Lexer) :
           if self.isKeyword ("start") :
              rule.start = True
              self.nextToken ()
+          elif rule.primitive and self.isKeyword ("identifier") :
+             self.nextToken () # gram: <primitive> <identifier>
           else :
              self.error ("Unknown directive")
           self.checkSeparator ('>')
@@ -1160,20 +1341,28 @@ class Grammar (Lexer) :
           # add New to this alternative
           item = New ()
           item.new_type = self.readIdentifier ("Type identifier expected")
-          self.checkSeparator (':')
-          item.new_super_type = self.readIdentifier ("Type identifier expected")
+          if self.isSeparator (':') : # gram: <new CmmBinaryExpr> (bez baze)
+             self.nextToken ()
+             item.new_super_type = self.readIdentifier ("Type identifier expected")
           alt.items.append (item)
+          if self.isSeparator (',') : # gram: <new X:CmmExpr, kind = exprKind>
+             self.nextToken ()
+             tag_name = self.readIdentifier ("Tag identifier expected")
+             self.checkSeparator ('=')
+             tag_value = self.readIdentifier ("Tag value expected")
+             # trida dostane tag (jako gram), objekt ho dostane prirazenim
+             self.declareStruct (item.new_type, item.new_super_type)
+             self.declareTagField (item.new_type, tag_name, tag_value)
+             assign = Assign ()
+             assign.variable = tag_name
+             assign.value = tag_value
+             alt.items.append (assign)
           if not alt.continue_alt :
              self.error ("New allowed only in <continue> alternative")
           if alt.continue_new != None :
              self.error ("New for this alternative already defined")
           alt.continue_new = item
           opt.leading_required = False
-          # if self.isSeparator (',') :
-          #    self.nextToken ()
-          #    rule.tag_name = self.readIdentifier ("Tag identifier expected")
-          #    self.checkSeparator ('=')
-          #    rule.tag_value = self.readIdentifier ("Tag value expected")
 
        elif self.isKeyword ("store") :
           self.nextToken ()
@@ -1255,16 +1444,96 @@ class Grammar (Lexer) :
 
    # -- rules --
 
+   def skipBracesBody (self) :
+       "jsme za '{'; preskoci do odpovidajiciho '}' (vcetne)"
+       depth = 1
+       while not self.isEndOfSource () :
+          if self.isSeparator ('{') :
+             depth = depth + 1
+          elif self.isSeparator ('}') :
+             depth = depth - 1
+             if depth == 0 :
+                self.nextToken ()
+                return
+          self.nextToken ()
+       self.error ("} expected")
+
+   def braceDirective (self) :
+       " gram format: struct ..., literals { ... }, group name { ... }, artificial { ... } "
+       if self.isKeyword ("options") : # gram: options { ... } - grm bere volby z CLI
+          self.nextToken ()
+          self.checkSeparator ('{')
+          self.skipBracesBody ()
+          self.skipSemicolon ()
+          return True
+
+       if self.isKeyword ("extension") : # gram: extension jmeno { ... }
+          self.nextToken ()
+          self.readIdentifier ("Extension name expected")
+          self.checkSeparator ('{')
+          self.skipBracesBody ()
+          self.skipSemicolon ()
+          return True
+
+       if self.isKeyword ("class") : # gram: class Jmeno [: Base] { metody... }
+          self.nextToken ()
+          self.readIdentifier ("Class name expected")
+          if self.isSeparator (':') :
+             self.nextToken ()
+             self.readIdentifier ("Super-type expected")
+          self.checkSeparator ('{')
+          self.skipBracesBody ()
+          self.skipSemicolon ()
+          return True
+
+       if self.isKeyword ("struct") :
+          self.nextToken ()
+          self.structDirective ()
+          return True
+
+       if self.isKeyword ("literals") :
+          self.nextToken ()
+          self.checkSeparator ('{')
+          self.literalDirective ('}')
+          self.checkSeparator ('}')
+          if self.isSeparator (';') :
+             self.nextToken ()
+          return True
+
+       if self.isKeyword ("group") :
+          self.nextToken ()
+          self.groupDirective () # za jmenem ocekava '{' a cte do '}'
+          self.checkSeparator ('}')
+          return True
+
+       if self.isKeyword ("artificial") :
+          self.nextToken ()
+          self.checkSeparator ('{')
+          self.artificialDirective ()
+          self.checkSeparator ('}')
+          if self.isSeparator (';') :
+             self.nextToken ()
+          return True
+
+       return False
+
    def parseRules (self) :
        while not self.isEndOfSource () :
           self.globalDirective ()
           if not self.isEndOfSource () :
-             self.parseRule ()
+             if self.braceDirective () :
+                pass
+             elif self.isKeyword ("parser") : # gram: oddelovac deklaraci a pravidel
+                self.nextToken ()
+                self.checkSeparator (';')
+             else :
+                self.parseRule ()
        self.scanRules () # rule types
 
        for name in self.check_rules :
            if name not in self.rule_dict :
-              self.error ("Unknown rule used in directive: " + name)
+              # gram nektera jmena v group call jen zminuje; tolerujeme
+              self.warning ("Unknown rule used in directive: " + name)
 
        self.completeMethods ()
 
@@ -1276,6 +1545,10 @@ class Grammar (Lexer) :
 
        self.ruleDirective (rule)
        self.checkSeparator (':')
+
+       if rule.primitive : # gram: <symbol IDENT> <function readIdent> ;
+          self.skipToSemicolon ()
+          return
 
        rule.expr = self.parseExpression (rule, top_alt = True, sel_alt = None, cnt_alt = None)
 

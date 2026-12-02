@@ -735,12 +735,12 @@ class CmmBasic
 public:
    int src_file;
    int src_line;
-   int src_column;
+   int src_col;
 
    inline CmmBasic () :
       src_file (0),
       src_line (0),
-      src_column (0)
+      src_col (0)
    {
    }
 

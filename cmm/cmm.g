@@ -3,39 +3,39 @@
 
 /* --------------------------------------------------------------------- */
 
-< struct CmmBasic {
+struct CmmBasic {
      int src_file;
      int src_line;
-     int src_column;
-} >
+     int src_col;
+}
 
-< struct CmmCommon : CmmBasic {
+struct CmmCommon : CmmBasic {
     enum CmmKind { };
     CmmKind kind;
-} >
+}
 
-< struct CmmExpr : CmmCommon {
+struct CmmExpr : CmmCommon {
     bool type_flag;
     bool constructor_flag;
     bool destructor_flag;
     CmmDecl * item_decl;
     ptr item_type;
 
-    str alt_assign;
-    str alt_assign_index;
-    str alt_assign_param;
-    str alt_read;
-    str alt_connect;
+    string alt_assign;
+    string alt_assign_index;
+    string alt_assign_param;
+    string alt_read;
+    string alt_connect;
     CmmExpr * alt_connect_expr;
     CmmDecl * alt_connect_decl;
-    str alt_connect_signal;
+    string alt_connect_signal;
 
-    str alt_display;
-    str alt_store;
-    str alt_read_json;
-    str alt_write_json;
-    str alt_read_xml;
-    str alt_write_xml;
+    string alt_display;
+    string alt_store;
+    string alt_read_json;
+    string alt_write_json;
+    string alt_read_xml;
+    string alt_write_xml;
     
     bool gpu_global;
 
@@ -51,30 +51,30 @@
     
     bool leading_flag;
     list CmmDecl following_items;
-} >
+}
 
-< struct CmmName : CmmExpr { } >
-< struct CmmUnaryExpr : CmmExpr {  } >
-< struct CmmBinaryExpr : CmmExpr {  } >
+struct CmmName : CmmExpr { }
+struct CmmUnaryExpr : CmmExpr {  }
+struct CmmBinaryExpr : CmmExpr {  }
 
-< struct CmmStat : CmmCommon {
+struct CmmStat : CmmCommon {
    bool move_statement;
-} >
+}
 
-< struct CmmDecl : CmmStat { } >
+struct CmmDecl : CmmStat { }
 
-< struct CmmSimpleItem : CmmDecl {
+struct CmmSimpleItem : CmmDecl {
      // auxiliary variables
      bool no_init; // skip initialization in for statement
      bool extra_assign; // assign inside condition
      bool cont_line; // do not end line
-} >
+}
 
-< struct CmmDeclarator { enum CmmDeclaratorKind { }; CmmDeclaratorKind kind; } >
-< struct CmmPtrSpecifier { enum CmmPtrKind { }; CmmPtrKind kind; } >
-< struct CmmContSpecifier { enum CmmContKind { }; CmmContKind kind; } >
+struct CmmDeclarator { enum CmmDeclaratorKind { }; CmmDeclaratorKind kind; }
+struct CmmPtrSpecifier { enum CmmPtrKind { }; CmmPtrKind kind; }
+struct CmmContSpecifier { enum CmmContKind { }; CmmContKind kind; }
 
-< struct CmmTemplateParam { enum CmmTemplateParamKind { }; CmmTemplateParamKind kind; } >
+struct CmmTemplateParam { enum CmmTemplateParamKind { }; CmmTemplateParamKind kind; }
 
 /* --------------------------------------------------------------------- */
 
@@ -89,23 +89,27 @@
 
 /* --------------------------------------------------------------------- */
 
-< group expr rewrite ( CmmExpr )
+group expr {
+             rewrite ( CmmExpr )
              call    ( allocation_expr, deallocation_expr,
                        decl_specifier, type_specifier,
-                       modern_cast_expr, special_function ) >
+                       modern_cast_expr, special_function )
+           }
 
-< group stat reuse   ( CmmStat )
+group stat {
+             reuse   ( CmmStat )
              include ( stat, flexible_stat, declaration, member_item )
              exclude ( nested_stat, tail_stat,
                        constructor_declaration, constructor_item,
                        condition, condition_declaration, condition_value, condition_item,
                        parameter_declaration, plain_parameter, value_parameter )
-             priority ( simple_stat ) >
+             priority ( simple_stat)
+           }
 
 /* --------------------------------------------------------------------- */
 
-< struct CmmExtensionStat : CmmStat, kind = extensionStat { } >
-< artificial stat, extension_stat, CmmExtensionStat >
+struct CmmExtensionStat : CmmStat <kind=extensionStat> { }
+artificial { stat, extension_stat, CmmExtensionStat, kind = extensionStat }
 
 /* --------------------------------------------------------------------- */
 
@@ -189,7 +193,7 @@
 
 /* --------------------------------------------------------------------- */
 
-< literals // identifiers for literals
+literals { // identifiers for literals
    LPAREN     : '(' ;
    RPAREN     : ')' ;
    LBRACKET   : '[' ;
@@ -253,7 +257,7 @@
    COLON      : ':' ;
    SEMICOLON  : ';' ;
    DOTS       : "..." ;
->
+}
 
 /*
 identifier
@@ -1560,7 +1564,7 @@ template_param_list <CmmTemplateParamSect>:
 
 /* template parameter */
 
-template_param <select CmmTemplateParam>:
+template_param <select CmmTemplateParam, kind=templateParam>:
    template_type_param |
    template_normal_param ;
 

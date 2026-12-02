@@ -3,11 +3,16 @@
 
 from __future__ import print_function
 
+import os
+
 if __name__ == "__main__" :
-   import os, sys
+   import sys
    work_dir = os.path.abspath (sys.path [0])
-   module_dir = os.path.join (work_dir, "..", "code")
-   sys.path.insert (1, module_dir)
+   # podpurne moduly generatoru: grm/code (v projektu), jinak ../code (simple-view)
+   code_dir = os.path.join (work_dir, "code")
+   if os.path.isdir (code_dir) :
+      sys.path.insert (1, code_dir)
+   sys.path.insert (1, os.path.join (work_dir, "..", "code"))
 
 from grammar import Grammar, Rule, Expression, Alternative, Ebnf, Nonterminal, Terminal, Assign, Execute, New, Style
 from output import Output
@@ -94,7 +99,7 @@ class CParser (ToParser) :
        self.put_begin ()
        self.incIndent ()
        if len (dictionary) == 0 :
-          self.put_assign (self.access + "token", self.symbolItem ("keyword_" + name))
+          self.put_assign (self.access + "token", self.symbolItem ("KEYWORD_" + name))
        else :
           self.printKeywordDictionary (dictionary, inx+1, name)
        self.decIndent ()
@@ -141,6 +146,15 @@ class CParser (ToParser) :
    def selectKeywords (self, grammar) :
        self.put_func ("lookupKeyword", cls = self.class_name)
        self.put_func_body ()
+
+       if self.cpp and len (grammar.keyword_dict) > 0 :
+          # klícová slova pres Dictionary (nenulove jen pri shode); pri nenalezeni
+          # zustava token == IDENT, jak ho nastavil translate ()
+          self.putLn ("if (keyword_dict.contains (tokenTxt))")
+          self.putLn ("   " + self.access + "token" + self.assign + "keyword_dict.get (tokenTxt);")
+          self.put_func_end ()
+          return
+
        self.put_local ("string", "s", self.nested + "tokenTxt")
        self.put_local ("int", "n", self.string_length ("s"))
 
@@ -233,7 +247,7 @@ class CParser (ToParser) :
        self.selectBranch (grammar, tree, 1, "")
 
        self.put_if ()
-       self.send (self.nested + "token" + self.equal + self.symbolItem ("separator")) # !?
+       self.send (self.nested + "token" + self.equal + self.nested + "separator") # !?
        self.put_then ()
        self.put_begin ()
        self.putLn (self.access + "stop (" + self.quote ("Unknown separator") + self.string_suffix + ");")
@@ -279,8 +293,26 @@ class CParser (ToParser) :
            for value in enum.values :
                self.put_enum_item (value)
            self.put_enum_end ()
+           self.declareEnumToString (grammar, enum)
        for type in grammar.struct_list :
            self.declareEnum (grammar, type)
+
+   def declareEnumToString (self, grammar, enum) :
+       # preklad enumeratoru na text (stary gram: toBasic_kind)
+       # i pro globalni enumy: properties () je pouziva pro libovolne pole
+       if not self.cpp :
+          return
+       self.putLn ("inline string to" + enum.enum_name + " (" + enum.enum_name + " value)")
+       self.putLn ("{")
+       self.putLn ("   switch (value)")
+       self.putLn ("   {")
+       for value in enum.values :
+          self.putLn ("      case " + value + ": return \"" + value + "\";")
+       self.putLn ("   }")
+       self.putLn ("   return \"\";")
+       self.putLn ("}")
+       self.putLn ()
+       self.declareTagRanges (grammar, enum)
 
    def declareEnum (self, grammar, type) :
        for enum_name in type.enums :
@@ -294,6 +326,57 @@ class CParser (ToParser) :
            for value in enum.values :
                self.put_enum_item (value)
            self.put_enum_end ()
+           self.declareEnumToString (grammar, enum)
+
+   def declareTagRanges (self, grammar, enum) :
+       # <Trida>_min_tag, <Trida>_max_tag: rozsah hodnot tagu podstromu tridy
+       # (stary gram: cmm_data.hpp; c2cpp.cc: stat->kind >= CmmArtificialStat_min_tag)
+       # vynecha tridy, jejichz podstrom nema tagy z tohoto enumu (napr. enum pristupu)
+       if not self.cpp :
+          return
+       index = { }
+       for inx in range (len (enum.values)) :
+          index [enum.values [inx]] = inx
+
+       def subtree_tags (type) :
+          # jen tagy, jejichz pole je tohoto enumu: kazda trida muze mit
+          # vlastni enum tagu (CmmDeclaratorKind), hodnoty se mohou jmenovat
+          # stejne v ruznych enumech
+          tags = [ ]
+          if type.tag_value in index and type.tag_name != "" \
+                and type.tag_name in type.fields \
+                and type.fields [type.tag_name].field_type == enum.enum_name :
+             tags.append (type.tag_value)
+          for sub in type.sub_types :
+             tags.extend (subtree_tags (sub))
+          return tags
+
+       for type in grammar.struct_list :
+          tags = subtree_tags (type)
+          if len (tags) == 0 :
+             continue
+          if not hasattr (self, "emitted_tag_ranges") :
+             self.emitted_tag_ranges = set ()
+          if type.type_name in self.emitted_tag_ranges :
+             # trida jiz dostala min/max z jineho enumu tagu (podstromy
+             # ruznych per-class enumu se prekryvaji az ke koreni) -
+             # druha deklarace by kolidovala
+             continue
+          self.emitted_tag_ranges.add (type.type_name)
+          inxs = sorted (index [tag] for tag in tags)
+          first = inxs [0]
+          last = inxs [-1]
+          if len (inxs) == 1 :
+             # jedina hodnota v podstromu: zadne konstanty (jako gram,
+             # ktery emituje min/max jen pro rozsah >= 2; jinak by stejne
+             # jmeno <Trida>_min_tag kolidovalo mezi vic enumy)
+             continue
+          if last - first + 1 != len (set (inxs)) :
+             self.putLn ("/* " + type.type_name + ": podstrom nema souvisly rozsah tagu */")
+             continue
+          self.putLn ("const " + enum.enum_name + " " + type.type_name + "_min_tag = " + enum.values [first] + ";")
+          self.putLn ("const " + enum.enum_name + " " + type.type_name + "_max_tag = " + enum.values [last] + ";")
+       self.putLn ()
 
    def basicClass (self) :
        self.put_class (self.base_name)
@@ -306,7 +389,250 @@ class CParser (ToParser) :
              target = target.super_type
           target.conv_list.append (type.type_name)
 
+   # -- intruzivni seznamy (kompatibilita se starym gramem) --
+
+   def collectNonterminals (self, expr, result) :
+       for alt in expr.alternatives :
+           for item in alt.items :
+              if isinstance (item, Ebnf) :
+                 self.collectNonterminals (item.expr, result)
+              elif isinstance (item, Nonterminal) :
+                 result.append (item)
+
+   def ensureLists (self, grammar) :
+       # seznamy se pocitaji jednou; entry metody (parserHeader/parserCode/
+       # productHeader/productCode) je potrebuji jiz pred parserFromRules
+       if not hasattr (self, "list_pair_ok") :
+          self.setupLists (grammar)
+
+   def setupLists (self, grammar) :
+       # <add> v pravidle => vlastnik seznamu (rule.rule_type) a prvek
+       self.list_owner = { }    # vlastnik -> prvek (posledni)
+       self.list_owners = { }   # prvek -> mnozina vlastniku (prvek muze byt ve vic seznamech)
+       self.list_elems = { }    # vlastnik -> mnozina prvku
+       for rule in grammar.rules :
+          items = [ ]
+          self.collectNonterminals (rule.expr, items)
+          for item in items :
+             if item.add and item.rule_ref != None :
+                owner = rule.rule_type
+                elem = item.rule_ref.rule_type
+                if owner == "" or elem == "" :
+                   continue
+                self.list_owner [owner] = elem
+                self.list_owners.setdefault (elem, set ()).add (owner)
+                self.list_elems.setdefault (owner, set ()).add (elem)
+       # intruzivni cleny maji smysl jen pro jednoznacne dvojice (vlastnik,
+       # prvek): prvek ve vic seznamech nema jedine up, takovy par se vrati
+       # k obycejnemu poli items (vector) jako pred zavedenim seznamu
+       self.list_pair_ok = { }  # (vlastnik, prvek) -> bool
+       for owner, elems in self.list_elems.items () :
+          ok = all (len (self.list_owners.get (elem, set ())) == 1 for elem in elems)
+          for elem in elems :
+             self.list_pair_ok [(owner, elem)] = ok
+
+   def listPairOk (self, owner, elem) :
+       return self.list_pair_ok.get ((owner, elem), False)
+
+   def listUpType (self, grammar, cls) :
+       # typ up: jediny vlastnik seznamu, kde se cls vyskytuje
+       owners = self.list_owners.get (cls, None)
+       if owners == None or len (owners) != 1 :
+          return ""
+       owner = next (iter (owners))
+       if not self.listPairOk (owner, cls) :
+          return ""
+       return owner
+
+   def declareListMembers (self, grammar, type) :
+       cls = type.type_name
+       owner = ""
+       if self.listPairOk (cls, self.list_owner.get (cls, "")) :
+          owner = self.list_owner.get (cls, "")   # prvek seznamu (vlastnik)
+       elem = self.listUpType (grammar, cls)       # vlastnik (prvek seznamu)
+       cls = type.type_name
+
+       if owner != "" :
+          # trida je vlastnik seznamu: first/last + prace se seznamem
+          self.putLn ("   " + owner + " * first = nullptr;")
+          self.putLn ("   " + owner + " * last = nullptr;")
+          self.putLn ("   void syncItems ();")
+          self.putLn ("   void link_item (" + owner + " * item, " + owner + " * bef, " + owner + " * aft);")
+          self.putLn ("   void insertFirst (" + owner + " * item);")
+          self.putLn ("   void add (" + owner + " * item);")
+          self.putLn ("   void removeItem (" + owner + " * item);")
+          self.putLn ("   void removeAll ();")
+          self.putLn ()
+
+       if elem != "" :
+          # trida je prvek seznamu: prev/next/up + vlozeni/vyjmuti
+          self.putLn ("   " + elem + " * up = nullptr;")
+          self.putLn ("   " + cls + " * prev = nullptr;")
+          self.putLn ("   " + cls + " * next = nullptr;")
+          self.putLn ("   void insertBefore (" + cls + " * item);")
+          self.putLn ("   void insertAfter (" + cls + " * item);")
+          self.putLn ("   void remove ();")
+          self.putLn ()
+
+   def implementListMethods (self, grammar) :
+       # definice se generuji az za vsemi tridami (uplne typy)
+       for type in grammar.struct_list :
+          cls = type.type_name
+          owner = ""
+          if self.listPairOk (cls, self.list_owner.get (cls, "")) :
+             owner = self.list_owner.get (cls, "")   # prvek
+          elem = self.listUpType (grammar, cls)      # vlastnik
+
+          if owner != "" :
+             self.putLn ("void " + cls + "::syncItems ()")
+             self.putLn ("{")
+             self.putLn ("   items.clear ();")
+             self.putLn ("   for (" + owner + " * p = first; p != nullptr; p = p->next) items.add (p);")
+             self.putLn ("}")
+             self.putLn ()
+             self.putLn ("void " + cls + "::link_item (" + owner + " * item, " + owner + " * bef, " + owner + " * aft)")
+             self.putLn ("{")
+             self.putLn ("   if (item == nullptr) return;")
+             self.putLn ("   item->prev = bef;")
+             self.putLn ("   item->next = aft;")
+             self.putLn ("   item->up = this;")
+             self.putLn ("   if (bef == nullptr) first = item;")
+             self.putLn ("   else bef->next = item;")
+             self.putLn ("   if (aft == nullptr) last = item;")
+             self.putLn ("   else aft->prev = item;")
+             self.putLn ("   syncItems ();")
+             self.putLn ("}")
+             self.putLn ()
+             self.putLn ("void " + cls + "::insertFirst (" + owner + " * item)")
+             self.putLn ("{")
+             self.putLn ("   link_item (item, nullptr, first);")
+             self.putLn ("}")
+             self.putLn ()
+             self.putLn ("void " + cls + "::add (" + owner + " * item)")
+             self.putLn ("{")
+             self.putLn ("   if (item == nullptr) return;")
+             self.putLn ("   item->prev = last;")
+             self.putLn ("   item->next = nullptr;")
+             self.putLn ("   item->up = this;")
+             self.putLn ("   if (last == nullptr) first = item;")
+             self.putLn ("   else last->next = item;")
+             self.putLn ("   last = item;")
+             self.putLn ("   items.add (item);")
+             self.putLn ("}")
+             self.putLn ()
+             self.putLn ("void " + cls + "::removeItem (" + owner + " * item)")
+             self.putLn ("{")
+             self.putLn ("   if (item == nullptr || item->up != this) return;")
+             self.putLn ("   if (item->prev == nullptr) first = item->next;")
+             self.putLn ("   else item->prev->next = item->next;")
+             self.putLn ("   if (item->next == nullptr) last = item->prev;")
+             self.putLn ("   else item->next->prev = item->prev;")
+             self.putLn ("   item->prev = nullptr;")
+             self.putLn ("   item->next = nullptr;")
+             self.putLn ("   item->up = nullptr;")
+             self.putLn ("   syncItems ();")
+             self.putLn ("}")
+             self.putLn ()
+             self.putLn ("void " + cls + "::removeAll ()")
+             self.putLn ("{")
+             self.putLn ("   " + owner + " * p = first;")
+             self.putLn ("   while (p != nullptr)")
+             self.putLn ("   {")
+             self.putLn ("      " + owner + " * t = p;")
+             self.putLn ("      p = p->next;")
+             self.putLn ("      t->prev = nullptr;")
+             self.putLn ("      t->next = nullptr;")
+             self.putLn ("      t->up = nullptr;")
+             self.putLn ("      delete t;")
+             self.putLn ("   }")
+             self.putLn ("   first = nullptr;")
+             self.putLn ("   last = nullptr;")
+             self.putLn ("   items.clear ();")
+             self.putLn ("}")
+             self.putLn ()
+
+          if elem != "" :
+             self.putLn ("void " + cls + "::insertBefore (" + cls + " * item)")
+             self.putLn ("{")
+             self.putLn ("   if (up != nullptr) up->link_item (item, prev, this);")
+             self.putLn ("}")
+             self.putLn ()
+             self.putLn ("void " + cls + "::insertAfter (" + cls + " * item)")
+             self.putLn ("{")
+             self.putLn ("   if (up != nullptr) up->link_item (item, this, next);")
+             self.putLn ("}")
+             self.putLn ()
+             self.putLn ("void " + cls + "::remove ()")
+             self.putLn ("{")
+             self.putLn ("   if (up != nullptr) up->removeItem (this);")
+             self.putLn ("}")
+             self.putLn ()
+
+   def implementAuxMethods (self, grammar) :
+       # properties/subitems/type_name jako ve starem cmm_data.cpp
+       for type in grammar.struct_list :
+          cls = type.type_name
+          super_name = type.super_type.type_name if type.super_type != None else ""
+          self.putLn ("void " + cls + "::properties (PropertyIfc * prop)")
+          self.putLn ("{")
+          if super_name != "" :
+             self.putLn ("   " + super_name + "::properties (prop);")
+          for field in type.field_list :
+             name = field.field_name
+             if field.is_list and name == "items" :
+                continue   # seznam se vypisuje v subitems
+             if field.is_bool :
+                self.putLn ("   prop->add_bool (" + self.quote (name) + ", this->" + name + ");")
+             elif field.is_enum :
+                self.putLn ("   prop->add_string (" + self.quote (name) + ", to" + field.field_type +
+                            " (this->" + name + "));")
+             elif field.is_short or field.is_ushort :
+                self.putLn ("   prop->add_unsigned_short (" + self.quote (name) + ", this->" + name + ");")
+             elif field.is_tiny or field.is_utiny :
+                self.putLn ("   prop->add_unsigned_char (" + self.quote (name) + ", this->" + name + ");")
+             elif field.is_long or field.is_ulong :
+                self.putLn ("   prop->add_long_long (" + self.quote (name) + ", this->" + name + ");")
+             elif field.is_str :
+                self.putLn ("   prop->add_string (" + self.quote (name) + ", this->" + name + ");")
+             elif field.is_int :
+                self.putLn ("   prop->add_int (" + self.quote (name) + ", this->" + name + ");")
+             elif field.is_list :
+                self.putLn ("   prop->add_unknown (" + self.quote (name) + ");")
+             elif field.field_type in grammar.struct_dict :
+                self.putLn ("   prop->add_pointer (" + self.quote (name) + ", this->" + name + ");")
+             else :
+                self.putLn ("   prop->add_unknown (" + self.quote (name) + ");")
+          self.putLn ("}")
+          self.putLn ()
+          self.putLn ("void " + cls + "::subitems (TreeIfc * tree)")
+          self.putLn ("{")
+          if super_name != "" :
+             self.putLn ("   " + super_name + "::subitems (tree);")
+          # poduzly z gramatiky (jako gram): ukazatele na struktury, ktere naplni pravidla;
+          # pole jen z bloku < struct ... { } > (hidden: item_decl, item_type, ...) jsou
+          # zpetne odkazy a pomocne udaje - walkery (comp.cc, cmm-classes.cc) by se zacyklily
+          for field in type.field_list :
+             if field.hidden or field.is_list :
+                continue
+             if field.field_type in grammar.struct_dict :
+                name = field.field_name
+                self.putLn ("   if (" + name + " != nullptr)")
+                self.putLn ("      tree->add (" + self.quote (name) + ", " + name + ");")
+          elem = self.list_owner.get (cls, "")
+          if elem != "" and self.listPairOk (cls, elem) :
+             # prvky seznamu za poli (jako gram: CmmNewTypeId)
+             self.putLn ("   for (" + elem + " * subitem = first; subitem != nullptr; subitem = subitem->next)")
+             self.putLn ("      tree->add (\"item\", subitem);")
+          self.putLn ("}")
+          self.putLn ()
+          self.putLn ("string " + cls + "::type_name ()")
+          self.putLn ("{")
+          self.putLn ("   return \"" + cls + "\";")
+          self.putLn ("}")
+          self.putLn ()
+
    def declareStructures (self, grammar) :
+       self.setupLists (grammar)
        for type in grammar.struct_list :
            self.add_conv (grammar, type)
        if self.rust :
@@ -339,7 +665,10 @@ class CParser (ToParser) :
        "field declaration"
        for field in type.field_list :
           field_type = ""
-          if field.is_bool :
+          if getattr (field, 'is_raw', False) :
+             # nezname pole (napr. Memory mem) - typ se emituje beze zmeny
+             field_type = field.field_type
+          elif field.is_bool :
              field_type = "bool"
           elif field.is_enum :
              field_type = field.field_type
@@ -364,15 +693,22 @@ class CParser (ToParser) :
           elif field.is_ptr :
              field_type = self.pointer_permanent (self.subst (grammar, field.field_type))
           elif field.is_list :
-             field_type = self.vector (self.pointer (self.subst (grammar, field.field_type)))
+             if self.sequence_lists and self.cpp :
+                field_type = "Sequence < " + self.pointer (self.subst (grammar, field.field_type)) + " >"
+             else :
+                field_type = self.vector (self.pointer (self.subst (grammar, field.field_type)))
           else :
              # Reference-like field. An untyped pointer ('ptr' / the bare
              # '*') substitutes to nothing or to 'ptr'/'void' — use the
              # base class so e.g. Java does not get an illegal
-             # 'public void field;'.
+             # 'public void field;'. C++ keeps void * (boef: cmm addr).
              elem = self.subst (grammar, field.field_type)
-             if elem in ("", "ptr", "void") :
+             if elem in ("", "ptr", "void") and not self.cpp :
                 elem = self.base_name
+             if elem == "ptr" :
+                # cmm.g: pole typu ptr je neurcity ukazatel (cmm addr),
+                # samostatny typ ptr zadny runtime nedefinuje
+                elem = "void"
              field_type = self.pointer_permanent (elem)
 
           name = field.field_name
@@ -383,11 +719,30 @@ class CParser (ToParser) :
           self.put_member (field_type, name)
        self.empty_line ()
 
+       # rucne psane cleny tridy (metody, Dictionary <...>): soubor <Class>.inc
+       if self.members_dir != "" :
+          inc_file = os.path.join (self.members_dir, type.type_name + ".inc")
+          if os.path.isfile (inc_file) :
+             self.putLn ("#include " + self.quote (self.members_include + "/" + type.type_name + ".inc"))
+             self.empty_line ()
+
+       # intruzivni seznamy (first/last/prev/next/up) jako ve starem gramu
+       if self.old_lists and self.cpp :
+          self.declareListMembers (grammar, type)
+
+       if self.old_aux and self.cpp :
+          self.putLn ("   virtual void properties (PropertyIfc * prop);")
+          self.putLn ("   virtual void subitems (TreeIfc * tree);")
+          self.putLn ("   virtual string type_name ();")
+          self.putLn ()
+
        "constructor"
        # self.put_public ()
        cls = type.type_name
        self.put_func (type.type_name, constructor = True, cls = cls, inline = True)
        for field in type.field_list :
+           if getattr (field, 'is_raw', False) :
+              continue # ma vlastni konstruktor (napr. Memory)
            if field.field_name != type.tag_name :
               if field.is_bool :
                  value = "false"
@@ -401,12 +756,6 @@ class CParser (ToParser) :
                  elif self.vala :
                     # empty enum got a placeholder 'none' value for Vala
                     value = field.field_type + ".none"
-                 elif self.csharp :
-                    # an empty C# enum has no member to name: cast zero
-                    value = "(" + field.field_type + ") 0"
-                 elif self.java :
-                    # Java enums are objects; there is no zero value
-                    value = "null"
               elif field.is_utiny :
                  value = "0"
               elif field.is_tiny :
@@ -458,6 +807,12 @@ class CParser (ToParser) :
              self.put_func_body ()
              self.put_return (self.null)
              self.put_func_end ()
+             # stare jmeno z gramu: toSimpleDecl misto conv_CmmSimpleDecl
+             if self.old_conv and self.cpp :
+                self.put_func (self.old_conv_name (c), self.pointer (c), virtual=True, cls = cls, inline = True)
+                self.put_func_body ()
+                self.put_return (self.null)
+                self.put_func_end ()
 
           if type.super_type != "" :
              c = type.type_name
@@ -478,6 +833,12 @@ class CParser (ToParser) :
              self.put_func_body ()
              self.put_return (self.this)
              self.put_func_end ()
+
+             if self.old_conv and self.cpp :
+                self.put_func (self.old_conv_name (c), self.pointer (c), override = over, virtual = not over, cls = cls, inline = True)
+                self.put_func_body ()
+                self.put_return (self.this)
+                self.put_func_end ()
 
        if self.rust :
           self.put_class_end ()
@@ -519,6 +880,11 @@ class CParser (ToParser) :
    # -----------------------------------------------------------------------
 
    def declareSymbols (self, grammar) :
+       if self.cpp :
+          # symboly jako v gram: static const CmmSymbol IDENT = 1; uvnitr tridy
+          # (konstanty musi byt ve tride, aby prekryly MixedInput::IDENT atd.)
+          self.putLn ("typedef int " + self.symbol_name + ";")
+          return
        self.put_enum (self.symbol_name)
        for symbol in grammar.symbols :
            self.put_enum_item (symbol.ident)
@@ -550,18 +916,16 @@ class CParser (ToParser) :
    # --------------------------------------------------------------------------
 
    def declareTranslate (self) :
-       # Vala/C#/C++: Lexer.nextToken () calls the virtual translate ();
-       # the generated parser overrides it (Java methods are virtual
-       # implicitly, so Java needs no override keyword)
-       self.put_func ("translate", cls = self.class_name,
-                      override = self.vala or self.csharp or self.cpp)
+       # Vala: Lexer.nextToken () calls the virtual translate ();
+       # the generated parser overrides it
+       self.put_func ("translate", cls = self.class_name, override = self.vala)
        self.put_func_body ()
 
        self.put_if ()
-       self.send (self.access + "tokenKind" + self.equal + self.nested + "nameToken")
+       self.send (self.access + "tokenKind" + self.equal + self.nested + "nameToken") # !?
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("identifier"))
+       self.put_assign (self.access + "token", self.symbolItem ("IDENT"))
        self.putLn (self.access + "lookupKeyword" + self.call + ";")
        self.put_end ()
 
@@ -570,15 +934,16 @@ class CParser (ToParser) :
        self.send (self.access + "tokenKind" + self.equal + self.nested + "numberToken")
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("number"))
+       self.put_assign (self.access + "token", self.symbolItem ("NUMBER"))
        self.put_end ()
 
+       # realna cisla (2.5, 1e6, 0.1f) - bez tohoto vetve by byla separator
        self.send ("else")
        self.put_if ()
        self.send (self.access + "tokenKind" + self.equal + self.nested + "realToken")
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("real_number"))
+       self.put_assign (self.access + "token", self.symbolItem ("REAL_NUMBER"))
        self.put_end ()
 
        self.send ("else")
@@ -586,7 +951,7 @@ class CParser (ToParser) :
        self.send (self.access + "tokenKind" + self.equal + self.nested + "charToken")
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("character_literal"))
+       self.put_assign (self.access + "token", self.symbolItem ("CHAR_LITERAL"))
        self.put_end ()
 
        self.send ("else")
@@ -594,7 +959,7 @@ class CParser (ToParser) :
        self.send (self.access + "tokenKind" + self.equal + self.nested + "stringToken")
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("string_literal"))
+       self.put_assign (self.access + "token", self.symbolItem ("STRING_LITERAL"))
        self.put_end ()
 
        self.send ("else")
@@ -602,7 +967,7 @@ class CParser (ToParser) :
        self.send (self.access + "tokenKind" + self.equal + self.nested + "eofToken")
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("eos"))
+       self.put_assign (self.access + "token", self.symbolItem ("NONE"))
        self.put_end ()
 
        self.putLn ("else")
@@ -692,7 +1057,7 @@ class CParser (ToParser) :
        self.put_func_body ()
        self.put_assign ("item" + self.arrow + "src_file", self.nested + "getTokenFileInx" + self.call)
        self.put_assign ("item" + self.arrow + "src_line", self.nested + "getTokenLine" + self.call)
-       self.put_assign ("item" + self.arrow + "src_column", self.nested + "getTokenCol" + self.call)
+       self.put_assign ("item" + self.arrow + "src_col", self.nested + "getTokenCol" + self.call)
        self.put_func_end ()
 
    # --------------------------------------------------------------------------
@@ -1143,6 +1508,10 @@ class CParser (ToParser) :
               if stop :
                  grammar.warning ("Cannot construct alternative condition")
               cond = self.conditionFromAlternative (grammar, alt.entry_result, alt)
+              # posledni alternativa, ktera muze byt prazdna (napr. continue_declarator
+              # s prazdnym declaratorem u neprojmenovanych parametru): bez testu, jako else
+              if getattr (alt, "nullable", False) and alt is expr.alternatives [-1] :
+                 cond = "True"
               if cond == "True" or cond == "" :
                  stop = True
               if stop:
@@ -1251,10 +1620,17 @@ class CParser (ToParser) :
              self.put_local_start (self.pointer (self.subst (grammar, item.current_type)), item.current_result) # declare new result0 variable
 
        if item.add :
-          # if self.pascal :
-          self.put_vector_add (item.current_result + self.arrow + self.fieldItem (grammar, rule.rule_type, "items"))
-          # else :
-          # self.put (item.current_result + self.arrow + "items." + self.push_back + " (:")
+          if self.old_lists and self.cpp and item.rule_ref != None \
+                and self.listPairOk (rule.rule_type, item.rule_ref.rule_type) :
+             # vlastnik seznamu: add udrzuje first/last/prev/next/up i items
+             self.put (item.current_result + self.arrow + "add (")
+          else :
+             if self.cpp and self.sequence_lists :
+                # pole items je Sequence < T * >: metoda add, ne push_back
+                self.put (item.current_result + self.arrow +
+                          self.fieldItem (grammar, rule.rule_type, "items") + ".add (")
+             else :
+                self.put_vector_add (item.current_result + self.arrow + self.fieldItem (grammar, rule.rule_type, "items"))
        if item.select_item or item.continue_item or item.return_item :
           self.put (item.current_result + self.assign)
        if item.variable != ""  :
@@ -1288,7 +1664,14 @@ class CParser (ToParser) :
        if item.add :
           self.put_store_box_end ()
        if item.add :
-          self.put_vector_add_end () # close append parameters
+          if self.old_lists and self.cpp and item.rule_ref != None \
+                and self.listPairOk (rule.rule_type, item.rule_ref.rule_type) :
+             self.put (")")
+          else :
+             if self.cpp and self.sequence_lists :
+                self.put (")")
+             else :
+                self.put_vector_add_end () # close append parameters
        self.putLn (";")
 
        if item.select_item :
@@ -1300,7 +1683,7 @@ class CParser (ToParser) :
           if item.variable != "" :
              self.put (item.current_result + self.arrow + self.fieldItem (grammar, rule.rule_type, item.variable) + self.assign)
 
-          name = symbol.ident
+          name = item.multiterminal_name # rule name (identifier, number, ...), not IDENT
           if name == "identifier" :
              func = "readIdent"
           elif name == "number" :
@@ -1308,7 +1691,7 @@ class CParser (ToParser) :
           elif name == "real_number" :
              func = "readReal"
           elif name == "character_literal" :
-             # with quotes (like C++): C-- stores '\n' whole, not just the char
+             # s uvozovkami (jako cecko): C-- ulozi '\n' cely, ne jen znak
              func = "readQuotedCharAsString"
           elif name == "string_literal" :
              func = "readQuotedString"
@@ -1333,6 +1716,24 @@ class CParser (ToParser) :
        self.base_name = "CmmBasic"
        self.mark_type = "int" # type of mark () / rewind () parameter
        self.class_name = "Parser"
+       # projektove volby (prikazova radka)
+       self.members_dir = ""      # adresar s <Class>.inc (rucne psane cleny)
+       self.members_include = ""  # cesta do #include (od adresare hlavicky)
+       self.ns_open = ""          # napr. OPEN_NAMESPACE
+       self.ns_close = ""         # napr. CLOSE_NAMESPACE
+       self.old_conv = True       # emitovat i stare nazvy konverzi toXxx (gram)
+       self.old_lists = True      # intruzivni seznamy first/last/prev/next/up (gram)
+       self.old_aux = True        # properties/subitems/type_name (gram)
+       self.sequence_lists = True # list pole jako Sequence <T *> (projekt), jinak vector
+       self.parser_members = ""          # soubor s rucne psanymi cleny tridy parseru
+       self.lexer_alias = ""             # stare jmeno tridy (CmmLexer = CmmParser)
+       self.parser_members_include = ""  # cesta do #include (od adresare hlavicky)
+
+   def old_conv_name (self, type_name) :
+       # CmmSimpleDecl -> toSimpleDecl (nazvy z generovaneho cmm_data.hpp)
+       if type_name.startswith ("Cmm") :
+          return "to" + type_name [3:]
+       return "to" + type_name
 
    # -----------------------------------------------------------------------
 
@@ -1342,7 +1743,16 @@ class CParser (ToParser) :
           self.put_class (self.class_name, above = self.lexer_name)
           self.put_public ()
 
+       if self.cpp :
+          for symbol in grammar.symbols :
+             if symbol.ident != "" :
+                self.putLn ("static const " + self.symbol_name + " " + symbol.ident + " = " + str (symbol.inx) + ";")
+          self.empty_line ()
+
        self.put_member (self.symbol_name, "token")
+       if self.cpp and len (grammar.keyword_dict) > 0 :
+          # klícová slova pres dictionary (jako gram), ne rozepsana kaskada if
+          self.put_member ("Dictionary <string, " + self.symbol_name + ">", "keyword_dict")
        self.empty_line ()
 
        self.put_proc (self.class_name, constructor = True)
@@ -1367,6 +1777,9 @@ class CParser (ToParser) :
        # constructor
        self.put_func (self.class_name, cls = self.class_name, constructor = True)
        self.put_func_body ()
+       if self.cpp and len (grammar.keyword_dict) > 0 :
+          for name in sorted (grammar.keyword_dict) :
+             self.putLn ("keyword_dict.store (" + self.quote (name) + ", KEYWORD_" + name + ");")
        # if grammar.show_tree :
        #    self.putLn ("monitor = NULL")
        self.put_func_end ()
@@ -1379,6 +1792,15 @@ class CParser (ToParser) :
           self.put_begin ()
 
        self.put_method_declarations (self.class_name)
+
+       # rucne psane cleny tridy parseru (kompatibilita se starym gramem) az za
+       # deklaracemi generovanych metod: jejich tela jsou uvnitr tridy a cmm
+       # vyhodnocuje telo metody hned - volani generovane metody, ktera by teprve
+       # az nasledovala, by se nenavazalo (cmm z nej prepoklada volani volne
+       # funkce; g++ bere tela jako "complete-class context" a poradí nevadi)
+       if self.parser_members != "" and os.path.isfile (self.parser_members) :
+          self.putLn ("#include " + self.quote (self.parser_members_include))
+          self.empty_line ()
 
        if not self.c :
           self.put_class_end ()
@@ -1549,6 +1971,9 @@ class CParser (ToParser) :
        header_symbol = self.get_header_symbol (header_name)
        self.put_header_ifdef (header_symbol)
 
+       self.ensureLists (grammar)
+       initSymbols (grammar)
+
        self.putLn ("#include " + quoteString (self.lexer_header))
        for name in grammar.header_list :
           self.putLn ("#include " + quoteString (name))
@@ -1557,32 +1982,55 @@ class CParser (ToParser) :
           self.putLn ("#include <vector>")
           self.putLn ("using std::string;")
           self.putLn ("using std::vector;")
+       if self.cpp and len (grammar.keyword_dict) > 0 :
+          self.putLn ("#include \"dictionary.h\"") # keyword_dict
        self.putLn ()
+
+       if self.ns_open != "" :
+          self.putLn (self.ns_open)
+          self.putLn ()
 
        # self.putLn ("class " + self.base_name + ";")
        for type in grammar.struct_list :
            self.put_class_forw (type.type_name)
        self.putLn ()
 
-       initSymbols (grammar)
        self.declareSymbols (grammar)
        self.declareEnumTypes (grammar)
        # self.basicClass ()
        self.declareParser (grammar)
+       if self.lexer_alias != "" :
+          self.putLn ("typedef " + self.class_name + " " + self.lexer_alias + ";")
+          self.putLn ()
        self.declareStructures (grammar)
+
+       if self.ns_close != "" :
+          self.putLn (self.ns_close)
 
        self.put_header_endif (header_symbol)
 
    def parserCode (self, grammar) :
        "call parserCode after parserHeader"
 
+       self.ensureLists (grammar)
        "parser generation"
        self.putLn ("#include " + quoteString (self.parser_header))
        self.empty_line ()
 
+       if self.ns_open != "" :
+          self.putLn (self.ns_open)
+          self.empty_line ()
+
        self.implementCollections (grammar)
        self.implementParser (grammar)
        self.implementStructures (grammar)
+       if self.cpp and self.old_aux :
+          self.implementAuxMethods (grammar)
+       if self.cpp and self.old_lists :
+          self.implementListMethods (grammar)
+
+       if self.ns_close != "" :
+          self.putLn (self.ns_close)
 
 # --------------------------------------------------------------------------
 
@@ -1611,6 +2059,13 @@ if __name__ == "__main__" :
    options.add_option ("--base",   dest="base_name", default = "", action="store", help="Base class of the generated structures")
    options.add_option ("--symbol", dest="symbol_name", default = "", action="store", help="Name of the symbol enumeration")
    options.add_option ("--mark-type", dest="mark_type", default = "", action="store", help="Type of mark () / rewind () (default int)")
+
+   # projektove volby (boef: trida CmmParser nad EnvInput, rucne psane cleny)
+   options.add_option ("--members", dest="members_dir", default = "", action="store", help="Directory with per-class <Class>.inc members")
+   options.add_option ("--parser-members", dest="parser_members", default = "", action="store", help="File with hand-written parser class members")
+   options.add_option ("--lexer-alias", dest="lexer_alias", default = "", action="store", help="Typedef of parser class (old lexer name)")
+   options.add_option ("--namespace-open", dest="ns_open", default = "", action="store", help="Line after includes (e.g. OPEN_NAMESPACE)")
+   options.add_option ("--namespace-close", dest="ns_close", default = "", action="store", help="Line before #endif / at end (e.g. CLOSE_NAMESPACE)")
 
    (opts, args) = options.parse_args ()
 
@@ -1659,6 +2114,37 @@ if __name__ == "__main__" :
 
    if opts.lexer != "" :
       product.lexer_header = opts.lexer
+
+   if opts.class_name != "" :
+      product.class_name = opts.class_name
+   if opts.lexer_name != "" :
+      product.lexer_name = opts.lexer_name
+   if opts.base_name != "" :
+      product.base_name = opts.base_name
+   product.ns_open = opts.ns_open
+   product.ns_close = opts.ns_close
+
+   if opts.members_dir != "" :
+      product.members_dir = opts.members_dir
+      # #include relativne k adresari generovane hlavicky
+      if headerFileName != "" :
+         header_dir = os.path.dirname (os.path.abspath (headerFileName))
+      else :
+         header_dir = os.getcwd ()
+      product.members_include = os.path.relpath (
+         os.path.abspath (opts.members_dir), header_dir).replace (os.sep, "/")
+
+   if opts.lexer_alias != "" :
+      product.lexer_alias = opts.lexer_alias
+
+   if opts.parser_members != "" :
+      product.parser_members = opts.parser_members
+      if headerFileName != "" :
+         header_dir = os.path.dirname (os.path.abspath (headerFileName))
+      else :
+         header_dir = os.getcwd ()
+      product.parser_members_include = os.path.relpath (
+         os.path.abspath (opts.parser_members), header_dir).replace (os.sep, "/")
 
    grammar = Grammar ()
    grammar.openFile (inputFileName)

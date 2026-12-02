@@ -18,6 +18,7 @@ class Symbol (object) :
        self.ident = ""
        self.alias = ""
        self.multiterminal = False
+       self.primitive_name = "" # rule name of a built-in primitive (identifier, number, ...)
        self.keyword = False
        self.separator = False
 
@@ -39,10 +40,19 @@ def symbolsFromRules (grammar) :
 
     multiterminal_list = [  ]
 
+    # jmena symbolu jako v gram (static const CmmSymbol IDENT = ...);
+    # jmeno pravidla (identifier, ...) zustava pro item.multiterminal_name
+    primitive_idents = { "identifier"        : "IDENT",
+                         "number"            : "NUMBER",
+                         "real_number"       : "REAL_NUMBER",
+                         "character_literal" : "CHAR_LITERAL",
+                         "string_literal"    : "STRING_LITERAL" }
+
     for name in grammar.multiterminals :
         symbol = Symbol ()
         symbol.text = ""
-        symbol.ident = name
+        symbol.ident = primitive_idents.get (name, name.upper ())
+        symbol.primitive_name = name
         symbol.alias = "<" + name + ">"
         symbol.multiterminal = True
         multiterminal_list.append (symbol)
@@ -73,7 +83,7 @@ def symbolsFromRules (grammar) :
 
     symbol = Symbol ()
     symbol.text = ""
-    symbol.ident = "eos";
+    symbol.ident = "NONE";
     symbol.alias = "<end of source text>";
     addSymbol (grammar, symbol)
 
@@ -97,7 +107,7 @@ def symbolsFromRules (grammar) :
         symbol = grammar.separator_dict [key]
         if symbol.ident == "" :
            cnt = cnt + 1
-           symbol.ident = "literal_" + str (cnt)
+           symbol.ident = "LITERAL_" + str (cnt)
         addSymbol (grammar, symbol)
 
     for key in sorted (grammar.keyword_dict.keys()) :
@@ -152,7 +162,7 @@ def symbolsFromTerminal (grammar, item) :
           else :
              symbol = Symbol ()
              symbol.text = name
-             symbol.ident = "keyword_" + name
+             symbol.ident = "KEYWORD_" + name
              # symbol.alias = '"' + name + '"'
              symbol.alias = name
              symbol.keyword = True

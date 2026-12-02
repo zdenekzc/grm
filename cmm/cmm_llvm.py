@@ -316,7 +316,9 @@ class InstructionsModule (object) :
        if isinstance (t, SimpleType) :
           if t.type_void : return ir.VoidType ()
           if t.type_char : return ir.IntType (8)
-          # int / bool / unspecified → i32
+          if getattr (t, 'type_long', False) or getattr (t, 'type_ulong', False) :
+             return ir.IntType (64) # long / unsigned long
+          # int / bool / short / unspecified → i32
           return ir.IntType (32)
        if isinstance (t, ArrayType) :
           cnt = self._eval_const_int (t.lim) or 0
@@ -384,18 +386,35 @@ class InstructionsModule (object) :
        return val # vzdáme to a necháme LLVM si stěžovat
 
    def code_local_variable (self, decl) :
+       init = getattr (decl, 'init', None)
+       inner = getattr (getattr (init, 'value', None), 'inner_expr', None)
+
        t = self.code_type (decl.item_type)
        if t == None :
-          t = ir.IntType (32)
+          # string a = "..." — front-end nevyplní item_type, ale inicializátor
+          # je stringový literál; ulozíme ukazatel i8*
+          if inner is not None and inner.kind == stringValue :
+             t = ir.IntType (8).as_pointer ()
+          else :
+             t = ir.IntType (32)
        decl.code = self.builder.alloca (t, name = decl.item_name)
+
        # Initializátor: int x = expr; — vyhodnoť a ulož do alloca slotu.
-       init = getattr (decl, 'init', None)
-       if init is not None :
-          inner = getattr (getattr (init, 'value', None), 'inner_expr', None)
-          if inner is not None :
-             self.code_expr (inner)
-             if inner.code is not None :
-                self.builder.store (self._coerce (inner.code, t), decl.code)
+       if inner is not None :
+          if isinstance (t, ir.ArrayType) and inner.kind == stringValue :
+             # char buf [8] = "pole" — konstanta pole bajtu
+             data = bytearray (inner.value.encode ('utf-8') + b'\x00')
+             data = data [: t.count]
+             data = data + bytearray (t.count - len (data))
+             const = ir.Constant (t, [ int (b) for b in data ])
+             self.builder.store (const, decl.code)
+             decl.gen_string_array = True
+             return
+          if inner.kind == stringValue :
+             decl.gen_str_value = inner.value
+          self.code_expr (inner)
+          if inner.code is not None :
+             self.builder.store (self._coerce (inner.code, t), decl.code)
 
    def _declare_function (self, decl) :
        """Vytvoří ir.Function (signaturu) pro decl a uloží do decl.code.
@@ -584,7 +603,8 @@ class InstructionsModule (object) :
           for item in stat.items :
              self.code_stat (item)
        elif stat.kind == simpleStat :
-          self.code_expr (stat.inner_expr)
+          if not self.code_stream_io (stat) :
+             self.code_expr (stat.inner_expr)
        elif stat.kind == simpleDecl :
           for item in stat.items :
               self.code_local_variable (item)
@@ -596,6 +616,129 @@ class InstructionsModule (object) :
              self.builder.ret_void ()
        elif stat.kind == emptyStat :
           pass
+
+   # -----------------------------------------------------------------------
+   # cout / cerr (preklad na printf; cerr take na stdout jako v JIT backendu)
+
+   def _string_const_ptr (self, text) :
+       "i8* na privatni konstantu s textem (pro format printf)"
+       data = bytearray (text.encode ('utf-8') + b'\x00')
+       arr_t = ir.ArrayType (ir.IntType (8), len (data))
+       if not hasattr (self, '_fmt_count') :
+          self._fmt_count = 0
+       gv = ir.GlobalVariable (self.module, arr_t,
+          ".fmt." + str (self._fmt_count))
+       self._fmt_count += 1
+       gv.linkage = 'private'
+       gv.global_constant = True
+       gv.initializer = ir.Constant (arr_t, data)
+       zero = ir.Constant (ir.IntType (32), 0)
+       return self.builder.gep (gv, [ zero, zero ])
+
+   def _printf_function (self) :
+       fn = self.module.globals.get ("printf")
+       if fn is None :
+          fn_t = ir.FunctionType (ir.IntType (32),
+             [ ir.IntType (8).as_pointer () ], var_arg = True)
+          fn = ir.Function (self.module, fn_t, "printf")
+       return fn
+
+   def _is_endl (self, expr) :
+       if expr.kind == simpleName and expr.id == "endl" :
+          return True
+       if expr.kind == compoundName and expr.right is not None \
+             and expr.right.kind == simpleName and expr.right.id == "endl" :
+          return True
+       return False
+
+   def _is_string_expr (self, expr) :
+       if expr is None :
+          return False
+       if expr.kind == stringValue :
+          return True
+       if expr.kind == simpleName :
+          item_type = getattr (expr, 'item_type', None)
+          if item_type is not None and getattr (item_type, 'type_label', None) == "string" :
+             return True
+          decl = getattr (expr, 'item_decl', None)
+          return decl is not None and (
+             getattr (decl, 'gen_string_array', False)
+             or getattr (decl, 'gen_str_value', None) is not None)
+       if expr.kind == addExpr :
+          return (self._is_string_expr (expr.left)
+                  and self._is_string_expr (expr.right))
+       if expr.kind == subexprExpr :
+          return self._is_string_expr (expr.param)
+       return False
+
+   def code_stream_io (self, stat) :
+       "cout/cerr << ... << endl; -> printf. True, pokud zpracovano."
+       expr = getattr (stat, 'inner_expr', None)
+       if expr is None or expr.kind != shlExpr :
+          return False
+
+       args = [ ]
+       temp = expr
+       while temp.kind == shlExpr :
+          args.insert (0, temp.right)
+          temp = temp.left
+       if temp.kind != simpleName or temp.id not in ("cout", "cerr") :
+          return False
+
+       fmt_holder = [ "" ]
+       values = [ ] # (format spec, llvm value)
+
+       def add_text (text) :
+          fmt_holder [0] = fmt_holder [0] + text.replace ("%", "%%")
+
+       def add_string (item) :
+          if item.kind == stringValue :
+             add_text (item.value)
+          elif item.kind == addExpr :
+             add_string (item.left)
+             add_string (item.right)
+          else :
+             self.code_expr (item)
+             value = item.code
+             if value is None :
+                return
+             if not isinstance (value.type, ir.PointerType) :
+                return
+             fmt_holder [0] = fmt_holder [0] + "%s"
+             values.append (value)
+
+       for item in args :
+          if self._is_endl (item) :
+             add_text ("\n")
+          elif isinstance (getattr (item, 'item_value', None), float) :
+             add_text ("%g" % item.item_value)
+          elif self._is_string_expr (item) :
+             add_string (item)
+          else :
+             self.code_expr (item)
+             value = item.code
+             if value is None :
+                continue
+             item_type = getattr (item, 'item_type', None)
+             if isinstance (value.type, ir.DoubleType) :
+                fmt_holder [0] = fmt_holder [0] + "%g"
+                values.append (value)
+             elif isinstance (value.type, ir.IntType) and value.type.width == 64 :
+                if getattr (item_type, 'type_unsigned', False) :
+                   fmt_holder [0] = fmt_holder [0] + "%lu"
+                else :
+                   fmt_holder [0] = fmt_holder [0] + "%ld"
+                values.append (value)
+             else :
+                # char/bool/i32: promote na i32 (varargs)
+                if isinstance (value.type, ir.IntType) and value.type.width < 32 :
+                   value = self.builder.sext (value, ir.IntType (32))
+                fmt_holder [0] = fmt_holder [0] + "%d"
+                values.append (value)
+
+       fmt_ptr = self._string_const_ptr (fmt_holder [0])
+       self.builder.call (self._printf_function (), [ fmt_ptr ] + values)
+       return True
 
    # -----------------------------------------------------------------------
 
@@ -841,10 +984,22 @@ class InstructionsModule (object) :
              # Detekce přes kind type:
              if expr.code is not None and isinstance (expr.code.type,
                                                      ir.PointerType) :
-                expr.code = self.builder.load (expr.code)
+                if isinstance (expr.code.type.pointee, ir.ArrayType) :
+                   # pole (char buf [8]) jako hodnota = ukazatel na [0]
+                   zero = ir.Constant (ir.IntType (32), 0)
+                   expr.code = self.builder.gep (expr.code, [ zero, zero ])
+                else :
+                   expr.code = self.builder.load (expr.code)
 
        elif expr.kind == intValue :
-          expr.code = ir.Constant (ir.IntType (32), str (expr.value))
+          v = int (expr.value)
+          if v < -(1 << 31) or v > (1 << 31) - 1 :
+             # 64-bit literal (unsigned long apod.)
+             if v >= (1 << 63) :
+                v = v - (1 << 64)
+             expr.code = ir.Constant (ir.IntType (64), str (v))
+          else :
+             expr.code = ir.Constant (ir.IntType (32), str (v))
 
        elif expr.kind == stringValue :
           # Private global s array of i8, GEP na první znak → i8*.

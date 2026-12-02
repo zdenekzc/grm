@@ -178,6 +178,8 @@ class GenerateModule (object) :
        self.strings_base = ctypes.addressof (
           ctypes.c_char.from_buffer (self.strings_mem))
        self.strings_off = 0
+       self.string_addrs = [ ] # (adresa, offset) pro relokace
+       self.extern_addrs = { } # adresa -> jmeno libc symbolu
 
        # Pass 0: rozlož všechny top-level struktury (gen_field_off pro
        # každý člen, gen_struct_size na class_decl). Dělá se předem, aby
@@ -316,18 +318,18 @@ class GenerateModule (object) :
              shName = os.path.join (outDir, base + ".sh")
              f = open (shName, "w")
              f.write ("#!/bin/sh\n"
-                "# Spustí příklad %s přes C-- kompilátor a iced-x86 JIT\n"
-                "# backend (cmm/cmm_iced.py). Samostatný spustitelný\n"
-                "# soubor ze strojového kódu zatím nejde — kód má\n"
-                "# zapecované adresy libc funkcí (relokace musíme\n"
-                "# později promyslet).\n"
-                "cd \"$(dirname \"$0\")/../..\" || exit 1\n"
-                "exec python3 cmm/cmm_iced.py %s\n"
-                % (rel, rel))
+                "# Spustí příklad %s (samostatný ELF z cmm_generate)\n"
+                "cd \"$(dirname \"$0\")\" || exit 1\n"
+                "exec ./%s.bin \"$@\"\n"
+                % (rel, base))
              f.close ()
              os.chmod (shName, 0o755)
              saved.append (copyName)
              saved.append (shName)
+          binName = self._emit_executable (code_bytes, base_addr,
+             label_addr, outDir, base)
+          if binName != "" :
+             saved.append (binName)
           print ("listing, source copy and launcher written to",
              " ".join (saved))
 
@@ -350,6 +352,161 @@ class GenerateModule (object) :
                  result = fn (1, ctypes.cast (argv, ctypes.c_void_p))
               print ("main returned:", result)
               return
+
+   def _emit_executable (self, code_bytes, base_addr, label_addr, outDir, base) :
+       """Zapise samostatny ELF: kód + data + relační tabulka + loader.
+       Absolutní adresy libc funkcí a dat se při startu přepíšou
+       (dlsym / mmap), takže binárka nezávisí na adresách z JIT procesu."""
+       import subprocess
+
+       gsize = self.globals_size
+       ssize = self.strings_off
+       data = bytearray ()
+       if gsize > 0 :
+          self.globals_mem.seek (0)
+          data += self.globals_mem.read (gsize)
+       if ssize > 0 :
+          self.strings_mem.seek (0)
+          data += self.strings_mem.read (ssize)
+
+       # adresa zabudovaná v kódu -> offset v data_blob nebo jméno symbolu
+       data_off = { }
+       for decl in self.global_decls :
+          data_off [self.globals_base + decl.gen_global_off] = decl.gen_global_off
+       for addr, off in self.string_addrs :
+          data_off [addr] = gsize + off
+
+       syms = dict (getattr (self, 'extern_addrs', { }))
+       for decl in self.compiler.global_scope.item_list :
+          if isinstance (decl, CmmSimpleItem) and getattr (decl, 'is_function', False) \
+                and getattr (decl, 'item_body', None) is None :
+             addr = getattr (decl, 'gen_extern_addr', None)
+             if addr :
+                syms [addr] = decl.item_name
+
+       relocs = [ ]
+       try :
+          decoder = ix.Decoder (64, bytes (code_bytes), ip = base_addr)
+          for ins in decoder :
+             if ins.op1_kind != ix.OpKind.IMMEDIATE64 :
+                continue
+             imm = ins.immediate64
+             off = ins.ip - base_addr + ins.len - 8
+             if imm in data_off :
+                relocs.append ((off, data_off [imm], None))
+             elif imm in syms :
+                relocs.append ((off, -1, syms [imm]))
+       except Exception as e :
+          print ("executable: nelze rozlozit kod:", e)
+          return ""
+
+       main_label = self._func_label_name ("main")
+       main_addr = label_addr.get (main_label)
+       if main_addr is None :
+          print ("executable: chybi main")
+          return ""
+       main_off = main_addr - base_addr
+
+       def c_array (name, blob, const = True) :
+          values = list (blob) if len (blob) > 0 else [ 0 ]
+          lines = [ ]
+          for i in range (0, len (values), 16) :
+             lines.append ("   " + ",".join (str (v) for v in values [i:i+16]) + ",")
+          kind = "const " if const else ""
+          return ("static %sunsigned char %s[] = {\n%s\n};\n" %
+                  (kind, name, "\n".join (lines)))
+
+       reloc_lines = [ ]
+       for off, doff, sym in relocs :
+          if sym is None :
+             reloc_lines.append ("   { %dUL, %dLL, 0 }," % (off, doff))
+          else :
+             reloc_lines.append ('   { %dUL, -1LL, "%s" },' % (off, sym))
+
+       loader = '''/* loader.c - samostatny ELF vygenerovany cmm_generate.py */
+#include <stdint.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <dlfcn.h>
+#include <sys/mman.h>
+#include <unistd.h>
+
+%s
+%s
+#define CODE_LEN %d
+#define DATA_LEN %d
+#define MAIN_OFF %d
+
+struct Reloc { unsigned long off; long long data_off; const char * sym; };
+static const struct Reloc relocs [] = {
+%s
+   { 0, 0, 0 }
+};
+#define RELOC_CNT %d
+
+int main (int argc, char ** argv)
+{
+   long page = sysconf (_SC_PAGESIZE);
+   size_t code_size = (CODE_LEN + page - 1) & ~(size_t) (page - 1);
+   size_t data_size = (DATA_LEN + page - 1) & ~(size_t) (page - 1);
+   if (data_size == 0) data_size = page;
+   unsigned char * code = mmap (0, code_size,
+      PROT_READ | PROT_WRITE | PROT_EXEC,
+      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+   unsigned char * data = mmap (0, data_size,
+      PROT_READ | PROT_WRITE,
+      MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+   if (code == MAP_FAILED || data == MAP_FAILED) { perror ("mmap"); return 1; }
+   memcpy (code, code_blob, CODE_LEN);
+   memcpy (data, data_blob, DATA_LEN);
+
+   void * self = dlopen (0, RTLD_NOW);
+   for (int i = 0; i < RELOC_CNT; i ++)
+   {
+      uint64_t value;
+      if (relocs [i].sym != 0)
+      {
+         void * p = dlsym (self, relocs [i].sym);
+         if (p == 0)
+         {
+            fprintf (stderr, "chybi symbol %%s\\n", relocs [i].sym);
+            return 1;
+         }
+         value = (uint64_t) p;
+      }
+      else
+         value = (uint64_t) data + relocs [i].data_off;
+      memcpy (code + relocs [i].off, & value, 8);
+   }
+
+   int (* fn) (int, char **) = (int (*) (int, char **)) (code + MAIN_OFF);
+   return fn (1, argv);
+}
+''' % (c_array ("code_blob", bytes (code_bytes)),
+       c_array ("data_blob", bytes (data), const = False),
+       len (code_bytes), len (data), main_off,
+       "\n".join (reloc_lines), len (relocs))
+
+       cname = os.path.join (outDir, base + ".loader.c")
+       with open (cname, "w") as f :
+          f.write (loader)
+
+       binname = os.path.join (outDir, base + ".bin")
+       cminirt_dir = os.path.abspath (os.path.join (
+          os.path.dirname (os.path.abspath (__file__)), "..", "cminirt"))
+       cmd = [ "gcc", "-O0", "-w", "-rdynamic", cname,
+               os.path.join (cminirt_dir, "cminirt.c"),
+               "-I", cminirt_dir, "-ldl", "-lm", "-o", binname ]
+       proc = subprocess.run (cmd, capture_output = True, text = True)
+       if proc.returncode != 0 :
+          print ("executable: gcc selhal:", proc.stderr.strip () [:200])
+          return ""
+       os.chmod (binname, 0o755)
+       return binname
+
+   def _func_label_name (self, name) :
+       return "func_" + name
 
    def _disassemble (self, code_bytes, base_addr) :
        print (self._disassembly (code_bytes, base_addr), end = "")
@@ -475,7 +632,8 @@ class GenerateModule (object) :
        elif kind == returnStat :
           self.code_return (stat)
        elif kind == simpleStat :
-          self.code_expr (stat.inner_expr)
+          if not self.code_stream_io (stat) :
+             self.code_expr (stat.inner_expr)
        elif kind == simpleDecl :
           self.code_local_decl (stat)
        elif kind == emptyStat :
@@ -498,6 +656,26 @@ class GenerateModule (object) :
            if inner is None :
               print ("init: only simple initializers supported")
               continue
+
+           if inner.kind == stringValue and isinstance (item.item_type, ArrayType) :
+              # char buf [8] = "pole" - zapis bajtu do zasobnikoveho slotu
+              data = inner.value.encode ('utf-8') + b'\x00'
+              size = self._calc_size (item.item_type)
+              data = data [: size]
+              data = data + b'\x00' * (size - len (data))
+              for off in range (0, size, 8) :
+                 chunk = int.from_bytes (data [off : off+8], 'little')
+                 self._mov_imm_rax (chunk)
+                 mem = ix.MemoryOperand (ix.Register.RBP,
+                    displ = item.gen_frame_off + off)
+                 self.asm.emit (ix.Instruction.create_mem_reg (
+                    ix.Code.MOV_RM64_R64, mem, ix.Register.RAX))
+              item.gen_string_array = True
+              continue
+
+           if inner.kind == stringValue :
+              item.gen_str_value = inner.value
+
            self.code_expr (inner)
            self._store_local (item, ix.Register.RAX)
 
@@ -577,6 +755,15 @@ class GenerateModule (object) :
              self._mov_imm_rax (1)
           elif ident in ('false', 'nullptr', 'NULL', 'null') :
              self._zero_rax ()
+          elif getattr (getattr (expr, 'item_decl', None),
+                        'gen_string_array', False) :
+             # pole char (char buf [8]) se pouziva jako ukazatel (decay)
+             addr = self._addr_of (expr, ix.Register.RAX)
+             if addr is None :
+                self._zero_rax ()
+             else :
+                self.asm.emit (ix.Instruction.create_reg_mem (
+                   ix.Code.LEA_R64_M, ix.Register.RAX, addr.to_mem ()))
           else :
              self._load_lvalue (expr, ix.Register.RAX)
        elif kind == indexExpr  : self._load_lvalue (expr, ix.Register.RAX)
@@ -623,9 +810,28 @@ class GenerateModule (object) :
           ix.Register.RAX, ix.Register.RAX))
 
    def _mov_imm_rax (self, value) :
-       """RAX = value (int64)."""
+       """RAX = value (int64); unsigned 64-bit se prevede na dvojkovy doplnek."""
+       if value >= 1 << 63 :
+          value = value - (1 << 64)
+       elif value < -(1 << 63) :
+          value = value & ((1 << 64) - 1)
+          if value >= 1 << 63 :
+             value = value - (1 << 64)
        self.asm.emit (ix.Instruction.create_reg_i64 (ix.Code.MOV_R64_IMM64,
           ix.Register.RAX, value))
+
+   def _alloc_string (self, text) :
+       """Zapise text + NUL do strings_mem a vrati adresu (None pri preteceni)."""
+       data = text.encode ('utf-8') + b'\x00'
+       if self.strings_off + len (data) > len (self.strings_mem) :
+          print ("string literal overflow:", repr (text))
+          return None
+       addr = self.strings_base + self.strings_off
+       self.string_addrs.append ((addr, self.strings_off))
+       self.strings_mem.seek (self.strings_off)
+       self.strings_mem.write (data)
+       self.strings_off += len (data)
+       return addr
 
    def _emit_string (self, expr) :
        """Stringový literál: zapíšeme bajty + nulový terminátor do
@@ -633,15 +839,10 @@ class GenerateModule (object) :
        immediate. Parser dodává expr.value už s rozparsovanými
        escape sekvencemi (skutečný \\n jako bajt 0x0a)."""
        text = getattr (expr, 'value', '')
-       data = text.encode ('utf-8') + b'\x00'
-       if self.strings_off + len (data) > len (self.strings_mem) :
-          print ("string literal overflow:", repr (text))
+       addr = self._alloc_string (text)
+       if addr is None :
           self._zero_rax ()
           return
-       addr = self.strings_base + self.strings_off
-       self.strings_mem.seek (self.strings_off)
-       self.strings_mem.write (data)
-       self.strings_off += len (data)
        self._mov_imm_rax (addr)
 
    def _test_rax_jz (self, label_name) :
@@ -890,6 +1091,136 @@ class GenerateModule (object) :
           mem, src_reg))
 
    # -----------------------------------------------------------------------
+   # cout / cerr (preklad na printf / fprintf z libc)
+
+   def _libc_addr (self, name) :
+       if not hasattr (self, '_libc') :
+          self._libc = ctypes.CDLL (None)
+       addr = ctypes.cast (getattr (self._libc, name), ctypes.c_void_p).value
+       if hasattr (self, 'extern_addrs') :
+          self.extern_addrs [addr] = name
+       return addr
+
+   def _libc_stderr (self) :
+       if not hasattr (self, '_libc') :
+          self._libc = ctypes.CDLL (None)
+       try :
+          return ctypes.c_void_p.in_dll (self._libc, "stderr").value
+       except ValueError :
+          return 0
+
+   def _is_endl (self, expr) :
+       if expr.kind == simpleName and expr.id == "endl" :
+          return True
+       if expr.kind == compoundName and expr.right is not None \
+             and expr.right.kind == simpleName and expr.right.id == "endl" :
+          return True
+       return False
+
+   def _is_string_expr (self, expr) :
+       "string/char* vyraz (literal, promenna, nebo a + b)"
+       if expr is None :
+          return False
+       if expr.kind == stringValue :
+          return True
+       if expr.kind == simpleName :
+          decl = getattr (expr, 'item_decl', None)
+          if decl is not None and (getattr (decl, 'gen_str_value', None) is not None
+                or getattr (decl, 'gen_string_array', False)) :
+             return True
+          item_type = getattr (expr, 'item_type', None)
+          return item_type is not None and getattr (item_type, 'type_label', None) == "string"
+       if expr.kind == addExpr :
+          return (self._is_string_expr (expr.left)
+                  and self._is_string_expr (expr.right))
+       if expr.kind == subexprExpr :
+          return self._is_string_expr (expr.param)
+       return False
+
+   def _emit_extern_call (self, addr, args) :
+       """args: seznam ('imm', hodnota) nebo ('expr', vyraz); max 6."""
+       if len (args) > 6 :
+          print ("more than 6 printf args not supported, truncating")
+          args = args [: 6]
+       for kind, value in args :
+          if kind == 'imm' :
+             self._mov_imm_rax (value)
+          else :
+             self.code_expr (value)
+          self.asm.emit (ix.Instruction.create_reg (ix.Code.PUSH_R64,
+             ix.Register.RAX))
+       for inx in range (len (args) - 1, -1, -1) :
+          self.asm.emit (ix.Instruction.create_reg (ix.Code.POP_R64,
+             ARG_REGS [inx]))
+       self.asm.emit (ix.Instruction.create_reg_i64 (
+          ix.Code.MOV_R64_IMM64, ix.Register.R10, addr))
+       self.asm.emit (ix.Instruction.create_reg_reg (
+          ix.Code.XOR_R32_RM32, ix.Register.EAX, ix.Register.EAX))
+       self.asm.emit (ix.Instruction.create_reg (
+          ix.Code.CALL_RM64, ix.Register.R10))
+
+   def code_stream_io (self, stat) :
+       "cout/cerr << ... << endl; -> printf/fprintf. True, pokud zpracovano."
+       expr = getattr (stat, 'inner_expr', None)
+       if expr is None or expr.kind != shlExpr :
+          return False
+
+       args = [ ]
+       temp = expr
+       while temp.kind == shlExpr :
+          args.insert (0, temp.right)
+          temp = temp.left
+       if temp.kind != simpleName or temp.id not in ("cout", "cerr") :
+          return False
+
+       fmt = ""
+       values = [ ]
+
+       def add_text (text) :
+          fmt_holder [0] = fmt_holder [0] + text.replace ("%", "%%")
+
+       def add_value (spec, item) :
+          fmt_holder [0] = fmt_holder [0] + spec
+          values.append (item)
+
+       def add_string (item) :
+          if item.kind == stringValue :
+             # literál vložíme rovnou do formátu (méně argumentů)
+             add_text (item.value)
+          elif item.kind == addExpr :
+             add_string (item.left)
+             add_string (item.right)
+          else :
+             add_value ("%s", item)
+
+       fmt_holder = [ "" ]
+       for item in args :
+          if self._is_endl (item) :
+             add_text ("\n")
+          elif isinstance (getattr (item, 'item_value', None), float) :
+             # konstantni realne cislo - vlozime rovnou text (%g jako C++)
+             add_text ("%g" % item.item_value)
+          elif self._is_string_expr (item) :
+             add_string (item)
+          else :
+             item_type = getattr (item, 'item_type', None)
+             if getattr (item_type, 'type_unsigned', False) :
+                add_value ("%lu", item)
+             else :
+                add_value ("%ld", item)
+       fmt = fmt_holder [0]
+
+       addr = self._alloc_string (fmt)
+       if addr is None :
+          return True
+
+       # cerr smerujeme v JIT backendu take na stdout (vystup se pak
+       # snadno porovnava jako jeden proud; C++ varianty pisou na stderr)
+       self._emit_extern_call (self._libc_addr ("printf"),
+          [ ('imm', addr) ] + [ ('expr', v) for v in values ])
+       return True
+
+   # -----------------------------------------------------------------------
    # přiřazení, volání
 
    def code_assign (self, expr) :
@@ -1011,10 +1342,7 @@ class GenerateModule (object) :
        """Líně rozřeš libc calloc (pro 'new T'). Adresa cachovaná na
        instanci, aby ji nečetli libc opakovaně."""
        if not hasattr (self, '_calloc_addr') :
-          if not hasattr (self, '_libc') :
-             self._libc = ctypes.CDLL (None)
-          self._calloc_addr = ctypes.cast (
-             self._libc.calloc, ctypes.c_void_p).value
+          self._calloc_addr = self._libc_addr ("calloc")
        return self._calloc_addr
 
    def code_new (self, expr) :
