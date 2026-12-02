@@ -1,3 +1,4 @@
+#!/usr/bin/env python
 
 import os, sys
 import glob
@@ -161,10 +162,10 @@ fedora_packages = [
     "mc", "openssh", "git",
     "kate", "qt-creator", "kdevelop", "meld",
     "gcc", "gcc-c++", "gdb", "ccache",
-    "pkgconf", 
+    "pkgconf",
     "automake", "libtool", "binutils-devel", "libtool-ltdl-devel",
     "clang", "llvm", "clang-devel", "llvm-devel", "llvm-static", "lldb-devel",
-    "redhat-rpm-config", 
+    "redhat-rpm-config",
     "",
 
     "qt-devel", # Qt 4
@@ -225,6 +226,26 @@ fedora_packages = [
     "gtk2-devel",
     "gtk3-devel",
     "gtk4-devel",
+    "",
+
+    "glibc-devel.i686",
+    "libasan",
+    "binutils-aarch64-linux-gnu",
+    "qemu-system-x86",
+    "qemu-system-aarch64",
+    "qemu-system-arm",
+    "fakeroot",
+    "genisoimage",
+    "chibicc",
+    "nasm",
+    "",
+    "Coin4-devel",
+    "SoQt-devel",
+    "quarter-devel",
+    "glfw-devel",
+    "",
+
+    "k3b", "cdrskin",
 ]
 
 archlinux_packages = [
@@ -300,7 +321,7 @@ debian_packages = [
     "libqt4-dev", "qt4-designer", "qt4-qmake", "qt4-dev-tools",
     "",
 
-    "qtbase5-dev", "qtbase5-dev-tools", "qttools5-dev", "qttools5-dev-tools", "qt5-qmake", 
+    "qtbase5-dev", "qtbase5-dev-tools", "qttools5-dev", "qttools5-dev-tools", "qt5-qmake",
     "libqt5webkit5-dev", "qtwebengine5-dev", "qtwebengine5-dev-tools",
     "",
 
