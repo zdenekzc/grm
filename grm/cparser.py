@@ -868,9 +868,10 @@ class CParser (ToParser) :
           if m.is_bool :
              type = "bool"
           self.put_func (m.method_name, type = type, virtual = True, cls = self.class_name)
-          if not m.no_param :
-             if m.param_type == "" :
-                m.param_type = self.base_name
+          # metoda bez parametru ({ m () }?, { m }?) se deklaruje bez item -
+          # stejne ji vola condition () a stejne ji definuje cmm_comp.py
+          # (is_signal_slot (self) bez parametru)
+          if not m.no_param and m.param_type != "" :
              self.put_param ("item", self.pointer (self.subst (grammar, m.param_type)))
           self.put_func_body ()
           if m.is_bool :
@@ -1163,7 +1164,14 @@ class CParser (ToParser) :
              if complex :
                 code = "(" + code + ")"
              code = code + self.log_and
-          code = code + semantic_predicate + " (" + ent_result + ")"
+          # metoda deklarovana bez parametru ({ m () }?, { m }?) se vola
+          # bez argumentu (jako v toparser.py) - predani result by v vala
+          # zpusobilo assertion item != NULL (result je jeste null)
+          method = grammar.method_dict.get (semantic_predicate, None)
+          if method != None and method.param_type == "" :
+             code = code + self.access + semantic_predicate + self.call
+          else :
+             code = code + semantic_predicate + " (" + ent_result + ")"
 
        return code
 
