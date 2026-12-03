@@ -63,6 +63,7 @@ public class ValaView : Gtk.Window
     private Gtk.TreeView ast_tree;          // vlevo dole: strom AST
     private Gtk.TreeStore ast_store;
     private CmmBasic [] ast_nodes;          // index -> uzel (properties)
+    private CmmBasic [] class_nodes;        // index -> uzel (properties trid)
     private Gtk.TreeView prop_view;         // vpravo: tabulka properties
     private Gtk.ListStore prop_store;
     private Gtk.Label prop_title;
@@ -97,8 +98,8 @@ public class ValaView : Gtk.Window
         file_menu.add (item_quit);
 
         /* stromy vlevo */
-        /* sloupec 1 = radek ve zdroji (skok pri aktivaci) */
-        class_store = new TreeStore (2, typeof (string), typeof (int));
+        /* sloupec 1 = radek ve zdroji (skok), 2 = index uzlu (properties) */
+        class_store = new TreeStore (3, typeof (string), typeof (int), typeof (int));
         class_tree = new TreeView.with_model (class_store);
         class_tree.insert_column_with_attributes (-1, "Classes",
             new CellRendererText (), "text", 0, null);
@@ -111,6 +112,7 @@ public class ValaView : Gtk.Window
         ast_tree.get_selection ().changed.connect (on_ast_selected);
         ast_tree.row_activated.connect (on_ast_activated);   // skok az na dvojklik
         class_tree.row_activated.connect (on_class_activated);
+        class_tree.get_selection ().changed.connect (on_class_selected);
 
         var class_scroll = new Gtk.ScrolledWindow (null, null);
         class_scroll.set_policy (Gtk.PolicyType.AUTOMATIC, Gtk.PolicyType.AUTOMATIC);
@@ -314,6 +316,7 @@ public class ValaView : Gtk.Window
             class_store.clear ();
             ast_store.clear ();
             ast_nodes = new CmmBasic [0];
+            class_nodes = new CmmBasic [0];
             TreeIter root;
             ast_store.append (out root, null);
             ast_store.set (root, 0, tree.type_name (), -1);
@@ -383,6 +386,20 @@ public class ValaView : Gtk.Window
         /* skok na radek az pri aktivaci (dvojklik/Enter) - vyberem se jen
            plni properties, jinak by rozklikavani vetvi uzivatele odsouvalo
            na zalozku se zdrojem */
+    }
+
+    private void on_class_selected () {
+        if (tree_fill)
+            return;
+        Gtk.TreeModel model;
+        Gtk.TreeIter iter;
+        if (! class_tree.get_selection ().get_selected (out model, out iter))
+            return;
+        int inx;
+        model.get (iter, 2, out inx);
+        if (inx < 0 || inx >= class_nodes.length)
+            return;
+        fill_properties (class_nodes [inx]);   // prekresli property tabulku
     }
 
     private void on_class_activated (Gtk.TreePath path, Gtk.TreeViewColumn column) {
@@ -467,8 +484,10 @@ public class ValaView : Gtk.Window
                 name = ((CmmSimpleName) cls.simp_name).id;
             TreeIter iter;
             class_store.append (out iter, parent);
+            class_nodes += node;
             class_store.set (iter, 0, "class " + name, -1);
             class_store.set (iter, 1, node.src_line, -1);
+            class_store.set (iter, 2, class_nodes.length - 1, -1);
             if (cls.members != null && cls.members.items != null)
                 foreach (var stat in cls.members.items)
                     class_item (iter, stat, depth + 1);
@@ -497,9 +516,11 @@ public class ValaView : Gtk.Window
                     continue;
                 TreeIter iter;
                 class_store.append (out iter, parent);
+                class_nodes += stat;
                 class_store.set (iter, 0,
                     name + (decl.body != null ? " ()" : ""), -1);
                 class_store.set (iter, 1, stat.src_line, -1);
+                class_store.set (iter, 2, class_nodes.length - 1, -1);
             }
         }
     }

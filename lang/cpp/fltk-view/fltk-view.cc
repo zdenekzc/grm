@@ -558,17 +558,23 @@ public:
    }
 
    void jump_to_node (CmmBasic * node) {
-      if (node->src_file != 0 || node->src_line <= 0)
+      /* src_file je index vstupu lexeru (prvni soubor ma 1, ne 0);
+         view parsuje jediny soubor, takze se pouzije vzdy parse_editor
+         (include soubory az budou podporovany) */
+      if (node->src_line <= 0)
          return;
       if (parse_editor == nullptr)
          return;
+      /* nejdriv zalozku se zdrojem, pak selekce radku a fokus - FLTK
+         kresli selekci jen ve fokusovanem Fl_Text_Display */
+      src_tabs->value ((Fl_Group *) parse_editor->parent ());
       auto buffer = parse_editor->buffer ();
       int pos = buffer->skip_lines (0, node->src_line - 1);
       int end = buffer->line_end (pos);
-      buffer->select (pos, end);      // zvyrazneni radku
       parse_editor->insert_position (pos);
+      buffer->select (pos, end);      // zvyrazneni radku
       parse_editor->show_insert_position ();
-      src_tabs->value ((Fl_Group *) parse_editor->parent ());
+      parse_editor->take_focus ();
    }
 
    /* ---------------------------------------------------------------- */
