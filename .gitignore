@@ -32,6 +32,12 @@ lang/vala/view/vala-view*.bin
 # (translate.sh, compile.sh)
 lang/rust/build/
 
+# rust-view: generated parser/introspection + copied runtime (translate-cmm.sh, make clean)
+lang/rust/view/cmm_parser.rs
+lang/rust/view/lexer.rs
+lang/rust/view/view_introspect.rs
+lang/rust/view/rust-view.bin
+
 # fltk-view: generated parser/product + copied runtime (translate-cmm.sh, make clean)
 lang/cpp/fltk-view/cmm_parser.h
 lang/cpp/fltk-view/cmm_parser.cpp

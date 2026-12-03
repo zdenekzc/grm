@@ -255,7 +255,8 @@ class CodeOutput (Output) :
           self.new_line ()
        else :
           if self.rust :
-             self.putLn ("#[derive(Eq, PartialEq, Clone, Copy)]")
+             # Debug: the view's generated properties () prints enum fields
+             self.putLn ("#[derive(Eq, PartialEq, Clone, Copy, Debug)]")
              self.send ("pub")
           if self.csharp or self.vala :
              self.send ("public")

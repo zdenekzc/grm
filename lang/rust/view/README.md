@@ -1,0 +1,65 @@
+# rust-view — textové IDE nad generovaným Rust parserem
+
+Obdoba `lang/vala/view` a `lang/cpp/fltk-view`, ale v terminálu: tmavé
+panely, levá stromová část (Classes / AST), zdroj nebo Parser output
+uprostřed, Properties vpravo a stavový řádek. Vzhled se drží palety
+editoru Zed (One Dark: `#282c34`, akcent `#61afef`).
+
+Nic externího se nepotřebuje — jen `rustc` (edition 2021) a `python3`
+pro Parser output. Terminál se přepíná do raw režimu přes `stty`,
+kreslí se ANSI truecolor sekvencemi, klávesy čte `poll(2)`/`read(2)`.
+
+## Build a spuštění
+
+```sh
+cd lang/rust/view
+make                 # vygeneruje parser + view_introspect.rs, přeloží
+./rust-view.bin      # otevře tests/parsers/cmm_demo.cc
+./rust-view.bin --parse tests/parsers/cmm_demo.cc
+sh run-example.sh tests/examples/dama.cc --parse
+```
+
+`make` volá `translate-cmm.sh`:
+
+- `grm/cparser.py cmm/cmm.g --rust` → `cmm_parser.rs`,
+- `../textio.rs` → `lexer.rs`,
+- `gen-view.py` → `view_introspect.rs`.
+
+Vygenerované zdroje i binárka jsou v `.gitignore` (`make clean` je smaže).
+
+## Ovládání
+
+| klávesa | akce |
+| --- | --- |
+| `Ctrl-P` | paleta příkazů (Open, Parse, Save, Go to Line, …) |
+| `Ctrl-O` | otevřít soubor (cesta vůči kořeni projektu) |
+| `Ctrl-R` / `F5` | parsovat aktuální zdroj (AST + Parser output) |
+| `Ctrl-S` | uložit |
+| `Ctrl-T` / `Alt-1..9` | další záložka / výběr záložky |
+| `Ctrl-W` | zavřít záložku |
+| `F1` / `?` | nápověda |
+| `Tab` / `Shift-Tab` | fokus editor → strom → properties |
+| `1` / `2` | ve stromu přepne Classes / AST |
+| `↑ ↓ ← →`, `PgUp/PgDn`, `Home/End` | pohyb kurzoru / výběru |
+| `Enter` | ve stromu skok na `src_line` uzlu |
+| `Space` | ve stromu rozbalit/sbalit |
+| `Ctrl-Q` / `Ctrl-C` | konec |
+
+Editor je jednoduchý (vkládání, mazání, Enter, uložení), zdroj se
+zvýrazňuje pro C-- a Pascal. Strom AST se staví z `type_tag` a
+`subitems ()` vygenerovaných v `view_introspect.rs` (Rust backend
+skládá struktury do jednoho záznamu, takže nemá valovské metody
+`type_name/subitems/properties`); Properties používají `properties ()`
+ze stejného souboru.
+
+## Parser output
+
+In-process parse používá generovaný Rust parser, který má sémantické
+predikáty (`is_expression`, …) jen jako stuby — u složitějších příkladů
+je strom degradovaný (stejně jako ve vala-view). Záložka **Parser
+output** proto spouští `python3 product.py <zdroj>`, tedy skutečný
+překladač `cmm/cmm_comp.py` s reálnými predikáty a produkt
+`cmm/cmm_product.py`.
+
+Řádky začínající `#` (`#include`, `#define`) se pro in-process parser
+nahradí prázdnými řádky, aby čísla řádků ve stromu odpovídala zdroji.

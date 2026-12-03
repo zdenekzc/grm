@@ -53,13 +53,20 @@ Vala (referenční C-like backend).
 - `translate.sh` a `compile.sh` v tomto adresáři generují a přeloží
   `cmm.g` (do `build/`: `cmm_parser.rs`, `cmm_product.rs`, `lexer.rs`,
   `cmm_main.rs` → `cmm_test.bin`); `build/` je v `.gitignore`.
+- `view/` — **rust-view**, textové IDE v terminálu (obdoba `lang/vala/view`
+  a `lang/cpp/fltk-view`): panely Classes / AST / Properties, editor se
+  zvýrazňováním C--, Parser output přes `product.py`, paleta příkazů a
+  vzhled v paletě Zed. Build: `cd lang/rust/view && make`; ovládání a
+  detaily jsou v `view/README.md`.
+- Rust enumy mají navíc `Debug` (potřebuje je `properties ()` ve
+  `view_introspect.rs`).
 
 ## Co zbývá
 
-- volitelná Rust GUI (obdoba `lang/vala/view` a `lang/cpp/fltk-view`)
-  zatím neexistuje.
 - `cmm_quicksort.cc` zůstává jen pro Valu (degradovaný parse); holý
   rustový parser na příkazy nemá reálné sémantické predikáty.
+- volitelná grafická GUI (GTK/FLTK) — textový `view/` pokrývá stejnou
+  funkcionalitu v terminálu.
 
 ## Reprodukce
 
@@ -76,6 +83,15 @@ Ručně pro `cmm.g`:
 sh lang/rust/translate.sh
 sh lang/rust/compile.sh
 ./lang/rust/build/cmm_test.bin tests/parsers/cmm_min.cc
+```
+
+Textové IDE:
+
+```sh
+cd lang/rust/view
+make
+./rust-view.bin --parse ../../../tests/parsers/cmm_demo.cc
+# nebo: sh run-example.sh tests/parsers/cmm_demo.cc --parse
 ```
 
 Pro `pas.g` (start `module_decl`) je třeba do crate rootu přidat stub
