@@ -77,7 +77,7 @@ other by plain file name):
 | `grammar.py`    | Core data model — reads a `.g` file, builds `Grammar`/`Rule`/`Expression`/`Alternative` objects |
 | `lexer.py`      | Base lexer — reads source text, produces tokens (`token`, `tokenText`) |
 | `toparser.py`   | Generates a recursive-descent parser in Python |
-| `cparser.py`    | Generates a recursive-descent parser in C, C++, C#, Java, Pascal or Vala (`--c`, `--cpp`, `--csharp`, `--java`, `--pascal`, `--vala`) |
+| `cparser.py`    | Generates a recursive-descent parser in C, C++, C#, Java, Pascal, Vala or Rust (`--c`, `--cpp`, `--csharp`, `--java`, `--pascal`, `--vala`, `--rust`) |
 | `pparser.py`    | Generates a recursive-descent parser in Pascal |
 | `cproduct.py`   | Generates a *product* (AST builder / semantic action skeleton) in C, C++, C#, Java, Pascal, Vala, JavaScript or Rust |
 | `pproduct.py`   | Generates a product in Pascal |

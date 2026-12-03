@@ -45,6 +45,14 @@ class CProduct (CodeOutput) :
              return name
        return type_name
 
+   def rustTypeId (self, grammar, type_name) :
+       # must match CParser.rustTypeId (same struct_list order)
+       if not hasattr (self, "rust_type_ids") :
+          self.rust_type_ids = { }
+          for inx, type in enumerate (grammar.struct_list) :
+              self.rust_type_ids [type.type_name] = inx + 1
+       return self.rust_type_ids.get (type_name, 0)
+
    def composeStructures (self, grammar) :
        # The same composition as CParser.composeStructures (): every
        # subtype is folded into its root (CmmBasic). In the test framework
@@ -370,6 +378,10 @@ class CProduct (CodeOutput) :
        rule_type = grammar.struct_dict [type_name]
        if rule_type.tag_name != "" :
            cond = cond + self.actual_object + self.arrow + self.fieldItem (grammar, type_name, rule_type.tag_name) + self.equal + self.enumItem (grammar, rule_type.tag_value)
+       elif self.rust :
+           # no grammar tag: compare the synthetic runtime type id that the
+           # parser stores in the composed record (CParser.composeStructures)
+           cond = cond + self.actual_object + self.arrow + "type_tag" + self.equal + str (self.rustTypeId (grammar, type_name))
        else :
            cond = cond + self.is_class (self.actual_object, type_name)
        return cond
@@ -403,8 +415,10 @@ class CProduct (CodeOutput) :
    def codeSelect (self, grammar, rule) :
        reorder_start = [ ]
        reorder_next = [ ]
+       reorder_last = [ ]
        for sel_alt in rule.expr.alternatives :
            next = False
+           last = False
            if sel_alt.select_ebnf == None :
               rule_ref = sel_alt.select_nonterm.rule_ref
               rule_type = grammar.struct_dict [rule_ref.rule_type]
@@ -416,11 +430,14 @@ class CProduct (CodeOutput) :
               # potomku, takze ma byt az posledni (else)
               if rule_ref.rule_type == rule.rule_type :
                  next = True
-           if next :
+                 last = True
+           if last :
+              reorder_last.append (sel_alt)
+           elif next :
               reorder_next.append (sel_alt)
            else :
               reorder_start.append (sel_alt)
-       reorder = reorder_start + reorder_next
+       reorder = reorder_start + reorder_next + reorder_last
 
        # posledni nulovatelna alternativa (napr. continue_declarator u declarator) je
        # vsechno, co neodpovida predchozim: jako else, stejne jako cparser.py (fd8c58a)
@@ -709,8 +726,10 @@ class CProduct (CodeOutput) :
        if getattr (type, "tag_name", "") != "" :
           self.put ("param" + self.arrow + self.fieldItem (grammar, owner, type.tag_name) + self.equal + self.enumItem (grammar, type.tag_value))
        elif self.rust :
-          # no runtime type distinction without a tag
-          self.put ("true")
+          # no grammar tag: the parser stores the synthetic runtime type id
+          # (CParser.composeStructures) in the composed record
+          self.put ("param" + self.arrow + "type_tag" + self.equal +
+                    str (self.rustTypeId (grammar, owner)))
        else :
           self.put ("param" + self.arrow + "conv_" + getattr (type, "rule_type", "")  + "()" + self.unequal + self.null) # !?
 

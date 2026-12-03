@@ -15,7 +15,7 @@ Vala (referenční C-like backend).
 - generátor (Rust větve v `code/code_output.py`, `grm/cparser.py`,
   `grm/cproduct.py`):
   - struktury bez dědičnosti: všechny podtypy se složí do bázového
-    záznamu (`CmmBasic`), duplicitní pole dostanou jméno
+    záznamu (`CmmBasic`, v `pas.g` `TBasic`), duplicitní pole dostanou jméno
     `pole_from_<typ>`; `fieldItem` je proto resolvuje přes deklarující
     typ pravidla, ne přes substituovaný základ,
   - ukazatele `Option<Box<Základ>>`, seznamy `Vec<Box<Základ>>`,
@@ -28,76 +28,70 @@ Vala (referenční C-like backend).
   - prázdné enumy dostanou v Rustu (stejně jako ve Vale) hodnotu `none`,
   - `pub` na strukturách, polích, enumech a metodách; parser i produkt
     jsou moduly crate (`use crate::lexer::*;`, volitelně
-    `use crate::CmmBasic;` pro gramatiky bez bázové struktury).
-- `cmm.g`: vygenerovaný parser i produkt se přeloží `rustc 1.98`
-  (`--edition 2021`) a výstup je **shodný s Valou** na
-  `tests/parsers/cmm_min.cc` i `tests/parsers/cmm_demo.cc`
-  (porovnáno `diff` proti `_output/parser_in_vala/data/`).
+    `use crate::CmmBasic;` pro gramatiky bez bázové struktury),
+  - `<select>` bez vlastních gramatických tagů (`kind=...`, např. celý
+    `pas.g`): složený záznam má skryté pole `type_tag : i32`, parser do
+    něj u každého `<new>` uloží id typu (pořadí v `struct_list`) a produkt
+    podle něj vybírá větev (`param.type_tag == <id>`). Dřív vracel
+    `paramIsType` pro Rust `true`, takže se vždy vybrala první alternativa,
+  - alternativa `<select>` stejného typu jako select se řadí až na konec
+    (chová se jako `else`), takže např. `simple_stat` / `reference`
+    nepřebijí konkrétnější větve; oprava je v `cproduct.codeSelect`
+    a platí pro všechny backendy,
+  - u `<new ...>` uvnitř alternativy se `result = result0.clone ()` dělá
+    až po naplnění polí; dřívější klonování drželo prázdný záznam
+    (projevilo se na výrazech `x*2+3` v `pas.g`).
+- `cmm.g`: vygenerovaný parser i produkt se přeloží `rustc`
+  (`--edition 2021`) a výstup je shodný s dřívějším referenčním během
+  na `tests/parsers/cmm_min.cc` i `tests/parsers/cmm_demo.cc`.
+- `pas.g`: parser i produkt se přeloží a dávají stejný text jako
+  `tests/parsers/*.expected` (`pas_decl`, `pas_program`, `pas_vars`).
+- `tests/test_parser_in_rust.py` — rustový balíček v `_output/parser_in_rust/`
+  (parser + produkt + `lexer.rs` + crate root + `data/` + `run.sh`);
+  pro `pas.g` i `cmm.g` dává 5/5 (u cmm se vynechává `cmm_quicksort` —
+  potřebuje reálné predikáty, stejně jako u csharp/java/cpp).
+- `translate.sh` a `compile.sh` v tomto adresáři generují a přeloží
+  `cmm.g` (do `build/`: `cmm_parser.rs`, `cmm_product.rs`, `lexer.rs`,
+  `cmm_main.rs` → `cmm_test.bin`); `build/` je v `.gitignore`.
 
 ## Co zbývá
 
-- `pas.g`: parser i produkt se přeloží, ale produkt spadne na
-  `Option::unwrap()` v `send_unit_decl` — `module_decl <select TModule>`
-  nemá na variantách tagy, takže `paramIsType` vrací pro Rust `true` a
-  vybere první alternativu. Řešení: doplnit do gramatiky tag
-  (`kind=...`) nebo v Rustu selectovat podle skutečného typu (u
-  nesložených gramatik lze porovnat `kind`, ale `TModule` tag chybí).
-- integrace do `tests/test_parser_in.py` (LANGS["rust"], generátor,
-  main šablona, build `rustc`, runtime `lang/rust/textio.rs` →
-  `lexer.rs`, `BASIC_STUB` pro `pas.g`).
-- `translate.sh` a `compile.sh` v tomto adresáři míří na staré cesty
-  (`view/grm`, `view/mini`) a nepoužívají `textio.rs` — aktualizovat.
 - volitelná Rust GUI (obdoba `lang/vala/view` a `lang/cpp/fltk-view`)
   zatím neexistuje.
+- `cmm_quicksort.cc` zůstává jen pro Valu (degradovaný parse); holý
+  rustový parser na příkazy nemá reálné sémantické predikáty.
 
-## Reprodukce (cmm.g)
+## Reprodukce
 
-```sh
-mkdir -p /tmp/rust && cd /abc/grm
-python3 grm/cparser.py  cmm/cmm.g --rust --class Parser --code /tmp/rust/cmm_parser.rs
-python3 grm/cproduct.py cmm/cmm.g --rust --class Product --super Output \
-        --parser cmm_parser --code /tmp/rust/cmm_product.rs
-cp lang/rust/textio.rs /tmp/rust/lexer.rs
-```
-
-`main.rs` (korena crate):
-
-```rust
-mod lexer;
-mod cmm_parser;
-mod cmm_product;
-
-use cmm_parser::Parser;
-use cmm_product::Product;
-
-fn main () {
-   let args : Vec <String> = std::env::args ().collect ();
-   let mut p = Parser::new ();
-   p.openFile (& args [1]);
-   p.nextToken ();
-   let tree = p.parse_declaration_list ();
-   let mut prod = Product::new ();
-   prod.send_declaration_list (& tree);
-   print! ("{}", prod.toString ());
-}
-```
+Nejjednodušší je balíček z testů (potřebuje `rustc` v `PATH`):
 
 ```sh
-cd /tmp/rust && rustc --edition 2021 main.rs -o test.bin
-./test.bin /abc/grm/tests/parsers/cmm_min.cc
+python3 tests/test_parser_in_rust.py
+sh _output/parser_in_rust/run.sh
+```
+
+Ručně pro `cmm.g`:
+
+```sh
+sh lang/rust/translate.sh
+sh lang/rust/compile.sh
+./lang/rust/build/cmm_test.bin tests/parsers/cmm_min.cc
 ```
 
 Pro `pas.g` (start `module_decl`) je třeba do crate rootu přidat stub
-bázové třídy jako ve Vala balíčku:
+bázové třídy — v balíčku ho generuje `tests/test_parser_in.py`
+(`RUST_BASIC_STUB`), protože `pas.g` bázovou strukturu nedeklaruje:
 
 ```rust
 #[derive(Clone, PartialEq)]
-pub struct CmmBasic {
+pub struct CmmBasic
+{
    pub src_file : i32,
    pub src_line : i32,
    pub src_col : i32,
 }
-impl CmmBasic {
+impl CmmBasic
+{
    pub fn new () -> CmmBasic { CmmBasic { src_file : 0, src_line : 0, src_col : 0 } }
 }
 ```

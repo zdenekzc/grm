@@ -14,7 +14,7 @@ if __name__ == "__main__" :
       sys.path.insert (1, code_dir)
    sys.path.insert (1, os.path.join (work_dir, "..", "code"))
 
-from grammar import Grammar, Rule, Expression, Alternative, Ebnf, Nonterminal, Terminal, Assign, Execute, New, Style
+from grammar import Grammar, Rule, Expression, Alternative, Ebnf, Nonterminal, Terminal, Assign, Execute, New, Style, Field
 from output import Output
 from symbols import Symbol, initSymbols
 from input import quoteString
@@ -309,6 +309,33 @@ class CParser (ToParser) :
                       field.composed_name = name
                       type.fields [name] = field
                       type.field_list.append (field)
+
+       if self.rust :
+          # The composition loses the runtime type (all structures are one
+          # record), but the product's <select> needs it when the grammar
+          # declares no tags (pas.g). Give the composed root a numeric type
+          # tag: the parser stores the id of the rule's type, the product
+          # compares it (paramIsType). Ids must match cproduct.rustTypeId.
+          self.rust_type_ids = { }
+          for inx, type in enumerate (grammar.struct_list) :
+              self.rust_type_ids [type.type_name] = inx + 1
+          for type in grammar.struct_list :
+              if type.super_type == None and "type_tag" not in type.fields :
+                 field = Field ()
+                 field.field_name = "type_tag"
+                 field.field_type = "int"
+                 field.composed_name = "type_tag"
+                 field.is_int = True
+                 field.hidden = True
+                 type.fields ["type_tag"] = field
+                 type.field_list.append (field)
+
+   def rustTypeId (self, grammar, type_name) :
+       if not hasattr (self, "rust_type_ids") :
+          self.rust_type_ids = { }
+          for inx, type in enumerate (grammar.struct_list) :
+              self.rust_type_ids [type.type_name] = inx + 1
+       return self.rust_type_ids.get (type_name, 0)
 
    # -----------------------------------------------------------------------
 
@@ -1703,6 +1730,11 @@ class CParser (ToParser) :
              type = grammar.struct_dict [rule.rule_type]
              if rule.tag_name != type.tag_name or rule.tag_value != type.tag_value :
                 grammar.error ("Internal tag mismatch")
+          if self.rust :
+             # runtime type for <select> without grammar tags (see
+             # composeStructures)
+             self.put_assign ("result" + self.arrow + "type_tag",
+                              str (self.rustTypeId (grammar, rule.rule_type)))
 
           self.storeLoc (grammar, "result", rule.rule_type)
           if grammar.show_tree :
@@ -1781,6 +1813,7 @@ class CParser (ToParser) :
    def parserFromAlternative (self, grammar, rule, alt) :
        opened_branch = False
        opened_if = False
+       new_result = None   # Rust: <new> object composed into `result` at the end
        for item in alt.items :
            if isinstance (item, Terminal) :
               self.parserFromTerminal (grammar, rule, item)
@@ -1818,12 +1851,17 @@ class CParser (ToParser) :
            elif isinstance (item, New) :
               self.put_local (self.pointer (self.subst (grammar, rule.rule_type)), "store", "result")
               self.put_local (self.pointer (self.subst (grammar, item.new_type)), item.current_result, self.newItem (grammar, item.new_type))
+              if self.rust :
+                 # runtime type for <select> without grammar tags
+                 self.put_assign (item.current_result + self.arrow + "type_tag",
+                                  str (self.rustTypeId (grammar, item.new_type)))
               self.storeLoc (grammar, item.current_result, item.new_type)
               self.put_assign (item.current_result + self.arrow + self.fieldItem (grammar, rule.rule_type, item.store_name), self.store_pointer ("store"))
               if self.rust :
-                 # the following items still fill result0 (tag, fields):
-                 # Rust would have moved it
-                 self.put_assign ("result", item.current_result + ".clone ()")
+                 # The following items still fill result0 (tag, fields):
+                 # Rust would have moved it, so copy it into `result` only
+                 # after they run (cloning now would keep the empty record).
+                 new_result = item.current_result
               else :
                  self.put_assign ("result", item.current_result)
               if grammar.show_tree :
@@ -1833,6 +1871,8 @@ class CParser (ToParser) :
               pass
            else :
               grammar.error ("Unknown alternative item: " + item.__class__.__name__)
+       if new_result != None :
+          self.put_assign ("result", new_result + ".clone ()")
        if opened_branch :
           self.put_monitor ("closeObject")
        if opened_if :

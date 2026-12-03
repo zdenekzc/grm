@@ -34,6 +34,9 @@ Jazyky:
     java    CParser/CProduct (java = True) + lang/java/textio.java,
             javac/java; funguje pro pas.g i cmm.g (cmm_quicksort
             vynechán)
+    rust    CParser/CProduct (rust = True) + lang/rust/textio.rs
+            (v balíčku lexer.rs), rustc; funguje pro pas.g i cmm.g
+            (cmm_quicksort vynechán)
     pascal  generátor (pparser/pproduct) existuje, runtime ne:
             textio.pas má jen TTextInput/TTextOutput pro data, ne
             zdrojový lexér s nextToken/mark/rewind
@@ -52,10 +55,11 @@ Spuštění (wrappery nastavují --lang):
     python3 tests/test_parser_in_csharp.py      # csharp balíček
     python3 tests/test_parser_in_cpp.py         # cpp balíček
     python3 tests/test_parser_in_java.py        # java balíček
+    python3 tests/test_parser_in_rust.py        # rust balíček
     python3 tests/test_parser_in.py --lang all  # všechny jazyky
 
-Bez valacu (resp. mcs/mono pro csharp, g++ pro cpp, javac/java pro java)
-se balíček přeskočí (SKIP, exit 0).
+Bez valacu (resp. mcs/mono pro csharp, g++ pro cpp, javac/java pro java,
+rustc pro rust) se balíček přeskočí (SKIP, exit 0).
 """
 
 from __future__ import print_function
@@ -209,6 +213,53 @@ class Main
       prod.send_{start} (tree);
       System.out.print (prod.toString ());
    }}
+}}
+"""
+
+# Rust: the generated parser and product are modules of one crate; the
+# crate root (<name>_main.rs) declares `mod lexer;` (lang/rust/textio.rs)
+# and the two generated modules.  Each grammar gets its own main, so the
+# mains are compiled separately and the Parser/Product names do not clash.
+# pas.g needs a CmmBasic stub (cmm.g declares its own); it derives
+# Clone/PartialEq because the generated structures do.
+RUST_BASIC_STUB = """
+#[derive(Clone, PartialEq)]
+pub struct CmmBasic
+{
+   pub src_file : i32,
+   pub src_line : i32,
+   pub src_col : i32,
+}
+
+impl CmmBasic
+{
+   pub fn new () -> CmmBasic
+   {
+      CmmBasic { src_file : 0, src_line : 0, src_col : 0 }
+   }
+}
+"""
+
+RUST_MAIN_TEMPLATE = """#![allow(warnings, unused)]
+
+mod lexer;
+mod {name}_parser;
+mod {name}_product;
+
+use {name}_parser::Parser;
+use {name}_product::Product;
+
+{basic}
+fn main ()
+{{
+   let args : Vec <String> = std::env::args ().collect ();
+   let mut p = Parser::new ();
+   p.openFile (& args [1]);
+   p.nextToken ();
+   let tree = p.parse_{start} ();
+   let mut prod = Product::new ();
+   prod.send_{start} (& tree);
+   print! ("{{}}", prod.toString ());
 }}
 """
 
@@ -404,6 +455,30 @@ def generate_java (grammar, name, out_dir) :
    q.productJava (grammar)
    q.close ()
 
+def generate_rust (grammar, name, out_dir) :
+   parser_path = os.path.join (out_dir, name + "_parser.rs")
+   product_path = os.path.join (out_dir, name + "_product.rs")
+
+   p = CParser ()
+   p.rust = True
+   p.set_consts ()
+   p.class_name = "Parser"
+   # the product does `use crate::<parser_header>::*;`
+   p.parser_header = name + "_parser"
+   p.open (parser_path)
+   p.parserRust (grammar)
+   p.close ()
+
+   q = CProduct ()
+   q.rust = True
+   q.set_consts ()
+   q.class_name = "Product"
+   q.super_name = "Output"
+   q.parser_header = name + "_parser"
+   q.open (product_path)
+   q.productRust (grammar)
+   q.close ()
+
 # ---------------------------------------------------------------------------
 
 def write_vala_main (name, start, basic, out_dir) :
@@ -452,6 +527,13 @@ def write_java_main (name, start, basic, out_dir) :
    with open (main_path, "w") as f :
       f.write (JAVA_MAIN_TEMPLATE.format (ns = JAVA_NS, basic = basic,
                                           start = start, ret = ret))
+   return main_path
+
+def write_rust_main (name, start, basic, out_dir) :
+   main_path = os.path.join (out_dir, name + "_main.rs")
+   with open (main_path, "w") as f :
+      f.write (RUST_MAIN_TEMPLATE.format (name = name, basic = basic,
+                                          start = start))
    return main_path
 
 # ---------------------------------------------------------------------------
@@ -548,6 +630,28 @@ def run_java (out_dir, name, data_path) :
    proc = subprocess.run (["java", "-cp", os.path.join (out_dir, name + "_classes"),
                            JAVA_NS + ".Main", data_path],
                           capture_output = True, text = True,
+                          timeout = 30, cwd = ROOT)
+   return proc.stdout
+
+def build_rust (name, out_dir) :
+   """Přeloží crate root (<name>_main.rs s moduly parseru a produktu)
+   rustcem; binárka <name>_test.bin vzniká v balíčku vedle zdrojů."""
+
+   binary = name + "_test.bin"
+   cmd = ["rustc", "--edition", "2021", "-A", "warnings",
+          name + "_main.rs", "-o", binary]
+   try :
+      proc = subprocess.run (cmd, capture_output = True, text = True,
+                             timeout = 300, cwd = out_dir)
+   except subprocess.TimeoutExpired :
+      raise RuntimeError ("rustc timed out (300 s)")
+   if proc.returncode != 0 :
+      raise RuntimeError ("rustc failed:\n" + proc.stderr [-2000:])
+   return binary
+
+def run_rust (out_dir, name, data_path) :
+   proc = subprocess.run ([os.path.join (out_dir, name + "_test.bin"),
+                           data_path], capture_output = True, text = True,
                           timeout = 30, cwd = ROOT)
    return proc.stdout
 
@@ -655,6 +759,27 @@ LANGS = {
       "tools" : ["javac", "java"],
       "basic_stub" : JAVA_BASIC_STUB,
       # Java product (CProduct) dává stejný výstup jako vala
+      "inherit_expected" : True,
+      "check" : None,
+   },
+   "rust" : {
+      "title" : "rust (cparser/cproduct, rustc)",
+      "dir" : "parser_in_rust",
+      "ext" : "rs",
+      "generate" : generate_rust,
+      "write_main" : write_rust_main,
+      "support" : [("lang/rust/textio.rs", "lexer.rs")],
+      "build" : build_rust,
+      "build_cmd" : "rustc --edition 2021 -A warnings {name}_main.rs " +
+                    "-o {name}_test.bin",
+      "run" : run_rust,
+      "run_cmd" : "./{name}_test.bin",
+      "cases" : {"pas" : True, "cmm" : True},
+      # quicksort obsahuje příkazy — viz NOTE_QUICKSORT
+      "skip_cases" : {"cmm" : ("cmm_quicksort",)},
+      "tools" : ["rustc"],
+      "basic_stub" : RUST_BASIC_STUB,
+      # Rust product (Output like vala) dává stejný výstup jako vala
       "inherit_expected" : True,
       "check" : None,
    },
@@ -873,7 +998,7 @@ def main (argv = None) :
    p.add_argument ("--record", action = "store_true",
                    help = "(re)write the .expected files instead of comparing")
    p.add_argument ("--lang", action = "store", default = "vala",
-                   help = "languages to run: vala, python, csharp, cpp, java, pascal, all")
+                   help = "languages to run: vala, python, csharp, cpp, java, rust, pascal, all")
    args = p.parse_args (argv)
 
    langs = sorted (LANGS.keys ()) if args.lang == "all" else [ args.lang ]
