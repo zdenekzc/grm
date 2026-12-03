@@ -247,7 +247,7 @@ class CharInput
       void warning (const string msg);
       void mistake (const string msg);
       void flaw (const string msg);
-      void error (const string msg);
+      virtual void error (const string msg);
       void abort (const string msg);
 
    public:
@@ -326,7 +326,7 @@ class MixedInput
       void warning (const string msg);
       void mistake (const string msg);
       void flaw (const string msg);
-      void error (const string msg);
+      virtual void error (const string msg);
       void abort (const string msg);
 
    public:
@@ -393,7 +393,7 @@ class RewindInput : public MixedInput
       void rewind (InputItem * pos);
       void skipRewind ();
 
-      void stop (string msg);
+      virtual void stop (string msg);
       void stopUnexpected ();
 
       void saveTrace () { eliminateMessages (); }
@@ -595,7 +595,7 @@ class TextOutput
       void warning (const string msg);
       void mistake (const string msg);
       void flaw (const string msg);
-      void error (const string msg);
+      virtual void error (const string msg);
       void abort (const string msg);
 
    public:

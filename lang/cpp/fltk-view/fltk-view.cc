@@ -164,26 +164,27 @@ public:
 /* ---------------------------------------------------------------------- */
 /* sbirac TreeIfc: stavi Fl_Tree z generovanych subitems () metod          */
 
+
 class TreeFiller : public TreeIfc {
    Fl_Tree * tree;
-   std::string prefix;                     // cesta rodice ve Fl_Tree
+   Fl_Tree_Item * parent_item;             // rodic (primo, bez cest)
    std::vector<CmmBasic *> * nodes;
    int depth;
 public:
-   TreeFiller (Fl_Tree * t, const std::string & p,
+   TreeFiller (Fl_Tree * t, Fl_Tree_Item * p,
                std::vector<CmmBasic *> * n, int d)
-      : tree (t), prefix (p), nodes (n), depth (d) { }
+      : tree (t), parent_item (p), nodes (n), depth (d) { }
 
    void add (string name, CmmBasic * value) override {
       if (value == nullptr || depth > 12)
          return;   // pojistka proti zacykleni
       std::string label = name + ": " + value->type_name ();
-      std::string path = prefix + "/" + label;
-      Fl_Tree_Item * item = tree->add (path.c_str ());
+      Fl_Tree_Item * item = parent_item->add (tree->prefs (), label.c_str ());
       nodes->push_back (value);
+      printf ("TREE: add '%s' -> item=%p\n", label.c_str (), (void *) item);
       if (item != nullptr)
          item->user_data ((void *) (intptr_t) (nodes->size () - 1));
-      TreeFiller filler (tree, path, nodes, depth + 1);
+      TreeFiller filler (tree, item, nodes, depth + 1);
       value->subitems (&filler);
    }
 };
@@ -201,7 +202,6 @@ class FltkView : public Fl_Double_Window {
    std::map<std::string, Fl_Text_Editor *> open_files;   // cesta -> editor
    std::vector<CmmBasic *> ast_nodes;                    // uzel -> index
    std::vector<CmmBasic *> class_nodes;
-   std::string class_path_prefix;                        // prave stavenea vetev
    Fl_Text_Editor * parse_editor = nullptr;              // parsovany zdroj
    std::string parse_path;
 
@@ -359,23 +359,45 @@ public:
                        std::to_string (last_error_column) + ")";
       }
       error_jump_ready = false;
-      if (! parse_error.empty ())
-         output_editor->buffer ()->append (parse_error.c_str ());
-      class_tree->clear ();
-      ast_tree->clear ();
+      if (! parse_error.empty ()) {
+         /* parse selzal: stromy zustanou prazdne, chybu videt v Parser
+            output (holý parser má jen stuby predikatu - plne priklady
+            jako btree.cc zvlada jen cmm_comp.CmmCustomCompiler) */
+         output_editor->buffer ()->append (
+            (std::string ("--- ") + parse_error + "\n").c_str ());
+      }
+      /* clear () smaze i korenovy prvek Fl_Tree (root () pak vraci nil):
+         mazeme jen deti korene */
+      class_tree->root ()->clear_children ();
+      ast_tree->root ()->clear_children ();
       ast_nodes.clear ();
       class_nodes.clear ();
+      printf ("PARSE: tree=%p type=%s\n", (void *) tree,
+              tree != nullptr ? tree->type_name ().c_str () : "(null)");
       if (tree != nullptr) {
-         std::string root = "root: " + std::string (tree->type_name ());
-         Fl_Tree_Item * item = ast_tree->add (root.c_str ());
+         std::string root_label = "root: " + std::string (tree->type_name ());
+         Fl_Tree_Item * item = ast_tree->root ()->add (ast_tree->prefs (),
+                                                       root_label.c_str ());
          ast_nodes.push_back (tree);
+         printf ("TREE: ast root '%s' -> item=%p\n", root_label.c_str (),
+                 (void *) item);
          if (item != nullptr)
             item->user_data ((void *) (intptr_t) (ast_nodes.size () - 1));
-         TreeFiller filler (ast_tree, root, &ast_nodes, 1);
+         TreeFiller filler (ast_tree, item, &ast_nodes, 1);
          tree->subitems (&filler);
+         printf ("TREE: ast items=%d\n", (int) ast_nodes.size ());
          ast_tree->redraw ();
-         class_path_prefix = "";
          walk_classes (tree, nullptr, 0);
+         printf ("TREE: class items=%d\n", (int) class_nodes.size ());
+         {  // dump skutecneho obsahu stromu
+            int seq = 0;
+            for (Fl_Tree_Item * it = class_tree->first () ; it != nullptr ;
+                 it = class_tree->next (it)) {
+               printf ("CLASSROW %d: '%s' children=%d\n", seq++,
+                       it->label () ? it->label () : "(null)",
+                       it->children ());
+            }
+         }
          class_tree->redraw ();
          fill_properties (tree);   // properties korene
       }
@@ -397,6 +419,10 @@ public:
    }
 
    /* strom trid: CmmClassDecl, jeho polozky a metody */
+   Fl_Tree_Item * class_parent (Fl_Tree_Item * parent) {
+      return parent != nullptr ? parent : class_tree->root ();
+   }
+
    void walk_classes (CmmBasic * node, Fl_Tree_Item * parent, int depth) {
       if (node == nullptr || depth > 12)
          return;
@@ -432,16 +458,17 @@ public:
       }
    };
 
-   /* polozky stromu trid: Fl_Tree::add pracu s cestami od korene, takze
-      vetsi se pridavaji pres prefix prave stavene vetve */
+   /* polozky stromu trid: primo pod rodice (cesty ve Fl_Tree koliduji
+      u duplicitnich jmen a po prejmenovani) */
    Fl_Tree_Item * add_class_item (Fl_Tree_Item * parent, const std::string & label,
                                   CmmBasic * node) {
-      std::string path = class_path_prefix + "/" + label;
-      Fl_Tree_Item * item = class_tree->add (path.c_str ());
+      Fl_Tree_Item * item = class_parent (parent)->add (class_tree->prefs (),
+                                                        label.c_str ());
+      printf ("CLASSTREE: add '%s' -> item=%p\n", label.c_str (),
+              (void *) item);
       class_nodes.push_back (node);
       if (item != nullptr)
          item->user_data ((void *) (intptr_t) (class_nodes.size () - 1));
-      class_path_prefix = path;
       return item;
    }
 
@@ -462,9 +489,11 @@ public:
          std::string name = declarator_name (item->declarator);
          if (name.empty ())
             continue;
-         std::string path = class_path_prefix + "/" +
-            name + (is_method ? " ()" : "");
-         Fl_Tree_Item * branch = class_tree->add (path.c_str ());
+         std::string label = name + (is_method ? " ()" : "");
+         Fl_Tree_Item * branch = class_parent (parent)->add (class_tree->prefs (),
+                                                             label.c_str ());
+         printf ("CLASSTREE: add '%s' -> item=%p\n", label.c_str (),
+                 (void *) branch);
          class_nodes.push_back (stat);
          if (branch != nullptr)
             branch->user_data ((void *) (intptr_t) (class_nodes.size () - 1));
@@ -585,7 +614,7 @@ int main (int argc, char * argv []) {
 
    /* vychozi priklad, neni-li potacen (--no-default) */
    if (! opened && ! no_default)
-      win.open_path ("tests/examples/btree.cc");
+      win.open_path ("tests/parsers/cmm_demo.cc");
    if (open_file != nullptr)
       win.open_path (open_file);
    if (parse)

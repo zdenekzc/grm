@@ -542,7 +542,7 @@ public class ValaView : Gtk.Window
         }
         win.show_all ();
         if (! opened && ! no_default)
-            win.open_path ("tests/examples/btree.cc");   // vychozi priklad
+            win.open_path ("tests/parsers/cmm_demo.cc");   // vychozi demo (bez chyb)
         if (parse)
             win.on_parse ();   // otevre Parser output a stromy hned
         Gtk.main ();

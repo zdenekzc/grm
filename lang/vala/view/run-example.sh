@@ -1,7 +1,7 @@
 #!/bin/sh
 # run-example.sh - spusti vala-view s ukazkovym zdrojakem
 #
-#   sh run-example.sh                      testovaci priklad (btree.cc)
+#   sh run-example.sh                      ukazkovy zdroj (tests/parsers/cmm_demo.cc)
 #   sh run-example.sh tests/examples/dama.cc [--parse]
 #   sh run-example.sh --parse              hned parsuje (Parser output, stromy)
 #
@@ -16,7 +16,7 @@ if [ ! -x vala-view.bin ] ; then
    make || exit 1
 fi
 
-example="tests/examples/btree.cc"
+example="tests/parsers/cmm_demo.cc"
 args=""
 for a in "$@" ; do
    case "$a" in
