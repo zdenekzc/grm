@@ -1,22 +1,33 @@
-<!DOCTYPE html5">
+<!DOCTYPE html>
 <html>
 <head>
     <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
-    <title>JS View</title>
+    <title>js-view</title>
 
-    <link rel="stylesheet" type="text/css" href="http://www.jeasyui.com/easyui/themes/default/easyui.css">
-    <link rel="stylesheet" type="text/css" href="http://www.jeasyui.com/easyui/themes/icon.css">
-    <script type="text/javascript" src="http://www.jeasyui.com/easyui/jquery.min.js"></script>
-    <script type="text/javascript" src="http://www.jeasyui.com/easyui/jquery.easyui.min.js"></script>
-
+    <!-- EasyUI + jQuery (CDN), ACE editor (CDN) -->
+    <link rel="stylesheet" type="text/css" href="https://www.jeasyui.com/easyui/themes/default/easyui.css">
+    <link rel="stylesheet" type="text/css" href="https://www.jeasyui.com/easyui/themes/icon.css">
+    <script type="text/javascript" src="https://www.jeasyui.com/easyui/jquery.min.js"></script>
+    <script type="text/javascript" src="https://www.jeasyui.com/easyui/jquery.easyui.min.js"></script>
     <script src="https://ace.c9.io/build/src/ace.js" type="text/javascript" charset="utf-8"></script>
-    <link href="https://ace.c9.io/doc/site/style.css" rel="stylesheet" type="text/css" />
 
     <style type="text/css">
+        #toolbar {
+            padding: 4px 8px;
+            background: #f5f5f5;
+        }
+        #toolbar .title {
+            font-weight: bold;
+            color: #444;
+            margin-right: 16px;
+        }
+        #toolbar .sep {
+            margin: 0 10px;
+            color: #ccc;
+        }
         #editor_tab {
-            width:100%;
+            width: 100%;
             height: 100%;
-            display:inline-block;
             position: relative;
         }
         #editor {
@@ -25,271 +36,424 @@
             right: 0;
             bottom: 0;
             left: 0;
+            font-size: 13px;
         }
+        #output {
+            margin: 0;
+            padding: 8px;
+            font-family: monospace;
+            font-size: 13px;
+            white-space: pre;
+            overflow: auto;
+        }
+        #info {
+            padding: 4px 8px;
+            font-family: monospace;
+            font-size: 12px;
+            overflow: auto;
+        }
+        #info .err { color: #c00; }
+        #info .ok  { color: #080; }
     </style>
-
-    <!--
-    <script src="https://threejs.org/build/three.js"></script>
-    <script src="http://threejs.org/examples/js/controls/DragControls.js"></script>
-    <script src="http://threejs.org/examples/js/controls/TrackballControls.js"></script>
-    -->
-
-    <!--
-    <script> mxBasePath = 'http://jgraph.github.io/mxgraph/javascript/src'; </script>
-    <script src="http://jgraph.github.io/mxgraph/javascript/src/js/mxClient.js"></script>
-    -->
-
-    <!--
-    <script src="lexer.js"></script>
-    <script src="mini_parser.js"></script>
-    <script src="mini_product.js"></script>
-    -->
-
-    <!--
-    <script>
-       const nodeList = document.querySelectorAll ('script');
-       for (let i = 0; i < nodeList.length; i++) {
-           let node = nodeList[i];
-           console.log ("script " + node.src)
-       }
-       // http://stackoverflow.com/questions/14521108/dynamically-load-js-inside-js
-    </script>
-    -->
-
 </head>
-<body class="easyui-layout" >
+<body class="easyui-layout">
 
-    <!--
-    <div id="tt" class="easyui-tree" title="Tree" region="west" split="true" width="180px" url="tree.json" method="get"></div>
-    -->
-    <div id="tt" class="easyui-tree" title="Tree" region="west" split="true" width="180px"></div>
-
-    <div title="Tabs" class="easyui-tabs" region="center" split="true" iconCls="icon-tip">
-
-         <div title="diagram_tab" id="diagram_tab">
-         </div>
-
-         <div id="editor_tab" title="ACE Editor" iconCls="icon-edit">
-             <div id="editor">
-                /* ACE Editor */
-                function add(x, y)
-                {
-                   var resultString = "Hello, ACE! The result of your math is: ";
-                   var result = x + y;
-                   return resultString + result;
-                }
-
-                var result = add(3, 2);
-                document.getElementById ('info').append (result);
-                /* Press F8 to execute code */
-
-                /* F2 store file, F3 recall file */
-
-                function print (txt)
-                {
-                   $('#info').append (txt);
-                }
-
-                function put (txt)
-                {
-                   $('#tt').tree('append', {
-                      data: [{"id":1,"text":txt }]
-                   });
-                }
-
-                code = ace.edit ("editor").getValue();
-                lexer = new Lexer (code);
-                displayProperties (lexer);
-                while (lexer.token != lexer.eos)
-                {
-                   print ('<' + 'br' + '> token text: ' + lexer.tokenText);
-                   put (lexer.tokenText);
-                   lexer.nextToken ();
-                }
-             </div>
-         </div>
-
+    <!-- north: toolbar -->
+    <div region="north" border="false">
+        <div id="toolbar">
+            <span class="title">js-view</span>
+            <a href="#" class="easyui-linkbutton" iconCls="icon-ok"
+               onclick="doParse ()">Parse C--</a>
+            <span class="sep">|</span>
+            <a href="#" class="easyui-linkbutton" iconCls="icon-add"
+               onclick="openFile ()">Open…</a>
+            <span class="sep">|</span>
+            <a href="#" class="easyui-linkbutton" iconCls="icon-reload"
+               onclick="loadDemo ()">Reload demo</a>
+            <span style="float: right; color: #888; font-size: 12px;">
+                C-- &middot; cmm.g &middot; F5 / Ctrl-Enter = parse
+            </span>
+        </div>
     </div>
 
-    <div title="Properties" region="east" split="true" iconCls="icon-edit" width="360px">
-       <table id="pg" class="easyui-propertygrid" showGroup=true
-              url0="properties.json" method0="get">
-       </table>
+    <!-- west: Classes / AST trees -->
+    <div region="west" title="Tree" split="true" style="width: 260px;">
+        <div id="tree_tabs" class="easyui-tabs" fit="true" border="false">
+            <div title="Classes" style="padding: 2px;">
+                <ul id="classes_tree"></ul>
+            </div>
+            <div title="AST" style="padding: 2px;">
+                <ul id="ast_tree"></ul>
+            </div>
+        </div>
     </div>
 
-    <div id="info" title="Info" region="south" split="true" height="160px">
+    <!-- center: editor + parser output -->
+    <div region="center" style="padding: 0;">
+        <div id="main_tabs" class="easyui-tabs" fit="true" border="false">
+            <div id="editor_tab" title="cmm_demo.cc">
+                <div id="editor"></div>
+            </div>
+            <div id="output_tab" title="Parser output" style="overflow: auto;">
+                <pre id="output">// Ctrl-Enter nebo F5: parse C-- (AST + Classes + Parser output)</pre>
+            </div>
+        </div>
     </div>
 
-    <script type="text/javascript">
-       // tree propeties
-       $('#tt').tree ({ lines: true })
-       $('#tt').tree ({ checkbox: true })
-    </script>
-
-    <script type="text/javascript">
-       // tree contex menu
-       $('#tt').tree
-       ({
-           onContextMenu: function (e, node)
-           {
-               e.preventDefault ();
-               // select the node
-               $('#tt').tree ('select', node.target);
-               // display context menu
-               $('#mm').menu ('show', { left: e.pageX, top: e.pageY });
-            }
-       });
-    </script>
-
-    <div id="mm" class="easyui-menu" width="120px">
-        <div onclick="fce_append()" iconCls="icon-add">Append</div>
-        <div onclick="fce_remove()" iconCls="icon-remove">Remove</div>
+    <!-- east: properties of the selected node -->
+    <div region="east" title="Properties" split="true" style="width: 320px;">
+        <table id="pg" class="easyui-propertygrid" fit="true" border="false">
+        </table>
     </div>
 
-    <script type="text/javascript">
-        $('#info').append ("Hello from Java Script<br>");
-    </script>
+    <!-- south: info log -->
+    <div region="south" title="Info" split="true" style="height: 120px;">
+        <div id="info">js-view started</div>
+    </div>
+
+    <!-- the generated parser (make / translate-cmm.sh): lexer.js is a
+         copy of lang/js/textio.js; the parser and product are generated
+         from cmm/cmm.g by grm/cparser.py --js / grm/cproduct.py --js -->
+    <script src="lexer.js"></script>
+    <script src="cmm_parser.js"></script>
+    <script src="cmm_product.js"></script>
 
     <script type="text/javascript">
-        // tree click
-        $('#tt').tree
-        ({
-            onClick: function (node)
+    /* ------------------------------------------------------------------ */
+    /* js-view — EasyUI IDE nad generovaným JS parserem (cmm.g).
+       Obdoba lang/vala/view a lang/rust/view:
+         - editor (ACE) se zdrojem C--,
+         - Ctrl-Enter / F5: parse in-process vygenerovaným parserem
+           (stuby predikátů), stromy Classes/AST a Properties z AST,
+         - Parser output: POST /parse na jsview.py → product.py se
+           skutečnými predikáty (cmm_comp). */
+
+    var editor = null;
+    var astRoot = null;      // parse_declaration_list () result
+
+    function info (text, cls)
+    {
+        var line = document.createElement ("div");
+        if (cls)
+            line.className = cls;
+        line.appendChild (document.createTextNode (text));
+        var box = $ ("#info") [0];
+        box.appendChild (line);
+        box.scrollTop = box.scrollHeight;
+    }
+
+    /* --- node introspection (dynamic: fields of the generated
+            structures, constructor.name as the type name) ------------- */
+
+    function typeName (node)
+    {
+        if (node === null)
+            return "null";
+        if (Array.isArray (node))
+            return "list";
+        if (typeof node === "object")
+            return node.constructor.name;
+        return typeof node;
+    }
+
+    /* #include/#define řádky nahraď prázdnými (parser nemá preprocesor),
+       ale zachovej čísla řádků pro skoky ze stromu */
+    function prepareForParse (text)
+    {
+        return text.split ("\n").map (function (line)
+        {
+            return /^\s*#/.test (line) ? "" : line;
+        }).join ("\n");
+    }
+
+    function astTreeData (label, node, depth)
+    {
+        var children = [];
+        if (depth < 40)
+        {
+            if (Array.isArray (node))
             {
-               var txt = "";
-               /*
-               for (var prop in node)
-               {
-                   if (txt != "")
-                       txt += ", ";
-                   txt += prop + "=" + node [prop];
-               }
-               */
+                for (var i = 0; i < node.length; i++)
+                    children.push (astTreeData ("[" + i + "]", node [i], depth + 1));
+            }
+            else if (node !== null && typeof node === "object")
+            {
+                for (var key in node)
+                {
+                    if (! node.hasOwnProperty (key))
+                        continue;
+                    var value = node [key];
+                    if (typeof value === "function")
+                        continue;
+                    if (value === null || typeof value !== "object")
+                        continue;          // scalars go to Properties
+                    children.push (astTreeData (key, value, depth + 1));
+                }
+            }
+        }
+        return {
+            text : label + ": " + typeName (node),
+            children : children.length > 0 ? children : undefined,
+            ref : node,
+            line : (node && ! Array.isArray (node) && node.src_line) ? node.src_line : 0
+        };
+    }
 
-               $('#info').append ("<br><b>Tree click</b> " + txt);
+    function declaratorName (decl)
+    {
+        if (decl === null || typeof decl !== "object")
+            return null;
+        if (decl.qual_name && decl.qual_name.id !== undefined)
+            return decl.qual_name.id;
+        if (decl.inner_declarator)
+            return declaratorName (decl.inner_declarator);
+        return null;
+    }
 
-               // $('#dg').datagrid ('appendRow', { name: node["text"] } );
+    /* Classes: CmmClassDecl má simp_name + members (CmmStatSect.items) */
+    function classTreeData (node)
+    {
+        var children = [];
+        if (node.members && Array.isArray (node.members.items))
+        {
+            for (var i = 0; i < node.members.items.length; i++)
+            {
+                var item = node.members.items [i];
+                if (item.members && item.simp_name)
+                {
+                    children.push (classTreeData (item));   // nested class
+                    continue;
+                }
+                if (! Array.isArray (item.items))           // CmmSimpleDecl
+                    continue;
+                var hasBody = item.body != null;
+                for (var j = 0; j < item.items.length; j++)
+                {
+                    var decl = item.items [j].declarator;
+                    var name = declaratorName (decl);
+                    if (name)
+                        children.push ({
+                            text : hasBody ? name + " ()" : name,
+                            ref : decl,
+                            line : item.src_line ? item.src_line : 0
+                        });
+                }
+            }
+        }
+        var name = node.simp_name && node.simp_name.id !== undefined
+                   ? node.simp_name.id : "?";
+        return { text : "class " + name, children : children, ref : node,
+                 line : node.src_line ? node.src_line : 0 };
+    }
 
-               container = document.getElementById ('diagram_tab');
-               var graph = new mxGraph (container);
-               new mxRubberband (graph);
-               var parent = graph.getDefaultParent ();
-               graph.getModel().beginUpdate();
-               var v1 = graph.insertVertex (parent, null, 'Hello,', 20, 20, 80, 30);
-               var v2 = graph.insertVertex (parent, null, 'Tree', 200, 150, 80, 30);
-               var e1 = graph.insertEdge (parent, null, '', v1, v2);
-               graph.getModel().endUpdate ();
+    function classesTreeData (root)
+    {
+        /* kořen není třída: projdi AST a sbírej uzly s members+simp_name */
+        var found = [];
+        function walk (node, depth)
+        {
+            if (node === null || typeof node !== "object" || depth > 40)
+                return;
+            if (! Array.isArray (node) && node.members && node.simp_name)
+            {
+                found.push (classTreeData (node));
+                return;
+            }
+            if (Array.isArray (node))
+            {
+                for (var i = 0; i < node.length; i++)
+                    walk (node [i], depth + 1);
+            }
+            else
+            {
+                for (var key in node)
+                {
+                    if (! node.hasOwnProperty (key))
+                        continue;
+                    var value = node [key];
+                    if (value !== null && typeof value === "object" &&
+                        typeof value !== "function")
+                        walk (value, depth + 1);
+                }
+            }
+        }
+        walk (root, 0);
+        return found;
+    }
+
+    function propertiesOf (node)
+    {
+        var rows = [];
+        if (node !== null && typeof node === "object" && ! Array.isArray (node))
+        {
+            for (var key in node)
+            {
+                if (! node.hasOwnProperty (key))
+                    continue;
+                var value = node [key];
+                if (typeof value === "function")
+                    continue;
+                var text;
+                if (value === null)
+                    text = "null";
+                else if (Array.isArray (value))
+                    text = value.length + " item(s)";
+                else if (typeof value === "object")
+                    text = value.constructor.name;
+                else
+                    text = String (value);
+                rows.push ({ name : key, value : text });
+            }
+        }
+        return rows;
+    }
+
+    /* --- actions ------------------------------------------------------ */
+
+    function doParse ()
+    {
+        var source = editor.getValue ();
+        var prepared = prepareForParse (source);
+
+        var tree;
+        try
+        {
+            var p = new Parser ();
+            p.openString (prepared);
+            p.nextToken ();
+            tree = p.parse_declaration_list ();
+        }
+        catch (e)
+        {
+            astRoot = null;
+            $ ("#ast_tree").tree ("loadData", []);
+            $ ("#classes_tree").tree ("loadData", []);
+            $ ("#pg").propertygrid ("loadData", []);
+            info ("parse error: " + e.message, "err");
+            return;
+        }
+        astRoot = tree;
+
+        var astData = [ astTreeData ("declaration_list", tree, 0) ];
+        $ ("#ast_tree").tree ("loadData", astData);
+        $ ("#classes_tree").tree ("loadData", classesTreeData (tree));
+        $ ("#pg").propertygrid ("loadData", propertiesOf (tree));
+        info ("parsed", "ok");
+
+        /* Parser output: product.py se skutečnými predikáty (jako v
+           rust-view) — POST na lokální jsview.py */
+        $.ajax ({
+            url : "/parse",
+            method : "POST",
+            data : source,
+            processData : false,
+            contentType : "text/plain; charset=utf-8",
+            success : function (text)
+            {
+                $ ("#output").text (text);
+            },
+            error : function (xhr)
+            {
+                $ ("#output").text (xhr.responseText || "parse failed");
             }
         });
-    </script>
+    }
 
-    <!-- ACE Editor -->
+    function jumpToLine (line)
+    {
+        if (! line || line <= 0)
+            return;
+        $ ("#main_tabs").tabs ("select", 0);
+        editor.gotoLine (line, 0, true);
+        editor.focus ();
+    }
 
-    <script type="text/javascript">
-        $('#info').append ("<br>Setup editor");
-        var editor = ace.edit ("editor");
-        // editor.setTheme("ace/theme/monokai");
-        editor.session.setMode("ace/mode/javascript");
-        // editor.insert("something");
+    function setEditorText (text, title)
+    {
+        editor.setValue (text, -1);
+        $ ("#main_tabs").tabs ("getTab", 0).panel ("options").title = title;
+        /* překreslit hlavičku tabu s novým titulkem */
+        var tab = $ ("#main_tabs").tabs ("getTab", 0);
+        $ ("#main_tabs").tabs ("update", {
+            tab : tab,
+            options : { title : title }
+        });
+    }
 
-        editor.commands.addCommand({
-           name: 'run',
-           bindKey: { win: 'F8',  mac: 'F8' },
-           readOnly: true, // false if this command should not apply in readOnly mode
-           exec: function (editor) {
-               var code = editor.getValue();
-               eval (code);
-               // editor.insert("something");
-               // document.getElementById ('editor').style.fontSize='16px';
-           }
+    function loadDemo ()
+    {
+        $.get ("demo.cc", null, function (text)
+        {
+            setEditorText (text, "cmm_demo.cc");
+            info ("loaded demo.cc");
+        }, "text").fail (function ()
+        {
+            info ("cannot load demo.cc (make generates it)", "err");
+        });
+    }
+
+    function openFile ()
+    {
+        var input = document.createElement ("input");
+        input.type = "file";
+        input.onchange = function ()
+        {
+            if (input.files.length == 0)
+                return;
+            var reader = new FileReader ();
+            reader.onload = function ()
+            {
+                setEditorText (reader.result, input.files [0].name);
+                info ("loaded " + input.files [0].name);
+            };
+            reader.readAsText (input.files [0]);
+        };
+        input.click ();
+    }
+
+    /* --- init ---------------------------------------------------------- */
+
+    $ (function ()
+    {
+        editor = ace.edit ("editor");
+        editor.setTheme ("ace/theme/textmate");
+        editor.session.setMode ("ace/mode/c_cpp");
+        editor.$blockScrolling = Infinity;
+
+        /* stromy: klik vybere uzel → Properties, dvojklik skočí na řádek */
+        $ ("#ast_tree").tree ({
+            onDblClick : function (node) { jumpToLine (node.line); },
+            onSelect : function (node)
+            {
+                $ ("#pg").propertygrid ("loadData", propertiesOf (node.ref));
+            }
+        });
+        $ ("#classes_tree").tree ({
+            onDblClick : function (node) { jumpToLine (node.line); },
+            onSelect : function (node)
+            {
+                $ ("#pg").propertygrid ("loadData", propertiesOf (node.ref));
+            }
         });
 
-    </script>
+        /* editor se musí přepočítat velikost, když se jeho tab ukáže */
+        $ ("#main_tabs").tabs ({
+            onSelect : function () { editor.resize (true); }
+        });
 
-    <!-- Load HTML -->
+        /* F5 / Ctrl-Enter = parse (F5 jinak reloaduje stránku) */
+        document.addEventListener ("keydown", function (e)
+        {
+            if (e.key == "F5" || (e.ctrlKey && e.key == "Enter"))
+            {
+                e.preventDefault ();
+                doParse ();
+            }
+        });
 
-    <script>
-
-    $(function(){
-
-      if (1)
-      {
-         $.getJSON ("tree.json", function( data ) {
-            $('#tt').tree({ data: data });
-            // $('#tt').tree({ data: [{ text: 'Test' }] });
-
-            // // $('#info').append ("<p>");
-            // $('#info').append (JSON.stringify(data));
-            // $('#info').append ("<p>");
-            // $('#info').append ("O.K");
-         });
-      }
-
-      if (0)
-      {
-         $.getScript("tree.js");
-      }
-
-      // $.getScript("cone.js"); // only with already loaded three.js
-      // $("#diagram_tab").load("cone.html"); // only with already loaded three.js
-      if (1) $.getScript("cone2.js");
-
-      // $("#diagram_tab").load("jgraph-simple.html"); // only with already loaded mxgraph
-      // $.getScript("jgraph-simple.js"); // only with already loaded mxgraph
-
-      // https://stackoverflow.com/questions/8988855/include-another-html-file-in-a-html-file
+        loadDemo ();
+        info ("ready — F5 / Ctrl-Enter: parse");
     });
-
     </script>
-
-    <!--
-    <script src="https://threejs.org/build/three.js"></script>
-    <script>
-      var container = document.getElementById ( 'diagram_tab' );
-
-      var camera = new THREE.PerspectiveCamera ( 70, window.innerWidth / window.innerHeight, 1, 1000 );
-      camera.position.z = 400;
-
-      var scene = new THREE.Scene();
-      scene.background = new THREE.Color( 0x404080 );
-
-      var geometry = new THREE.ConeBufferGeometry( 120, 160, 80, 80 );
-      var material = new THREE.MeshBasicMaterial( { color: 0x00ff00 } );
-      var cone = new THREE.Mesh( geometry, material );
-      scene.add( cone );
-
-      var renderer = new THREE.WebGLRenderer();
-      renderer.setSize( window.innerWidth, window.innerHeight );
-      container.appendChild( renderer.domElement );
-
-      renderer.render( scene, camera );
-    </script>
-    -->
-
-    <!--
-    <script> mxBasePath = 'http://jgraph.github.io/mxgraph/javascript/src'; </script>
-    <script src="http://jgraph.github.io/mxgraph/javascript/src/js/mxClient.js"></script>
-    <script>
-        container = document.getElementById ('diagram_tab');
-        var graph = new mxGraph (container);
-        new mxRubberband (graph);
-        var parent = graph.getDefaultParent ();
-        graph.getModel().beginUpdate();
-        var v1 = graph.insertVertex (parent, null, 'Hello,', 20, 20, 80, 30);
-        var v2 = graph.insertVertex (parent, null, 'World!', 200, 150, 80, 30);
-        var e1 = graph.insertEdge (parent, null, '', v1, v2);
-        graph.getModel().endUpdate ();
-    </script>
-    -->
-
-<!--
-https://stemkoski.github.io/Three.js/Graphulus-Function.html
-https://stackoverflow.com/questions/62470679/3d-graph-using-three-js
-https://stackoverflow.com/questions/62470679/3d-graph-using-three-js
--->
-
-<!--
-kate: tab-indent off; tab-width 8; show-tabs on; indent-width 1; end-of-line: unix; remove-trailing-spaces all;
--->
 </body>
 </html>

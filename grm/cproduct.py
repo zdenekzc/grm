@@ -847,6 +847,11 @@ class CProduct (CodeOutput) :
                  self.put_begin ()
                  self.putLn (self.access + "send_" + artificial.call_name + " (param);")
                  self.put_end ()
+              elif self.js :
+                 # dynamically typed: no cast (and no C-style cast syntax)
+                 self.incIndent ()
+                 self.putLn (self.access + "send_" + artificial.call_name + " (param);")
+                 self.decIndent ()
               else :
                  self.incIndent ()
                  self.putLn (self.access + "send_" + artificial.call_name + " ((" + artificial.struct_name + " *) param);")

@@ -925,6 +925,9 @@ class CParser (ToParser) :
                  elif self.rust :
                     # ... and for Rust
                     value = field.field_type + "::none"
+                 if self.js :
+                    # JS enums are plain global integers, not callable
+                    value = "0"
               elif field.is_utiny :
                  value = "0"
               elif field.is_tiny :
@@ -1264,8 +1267,14 @@ class CParser (ToParser) :
           tok = "ord (" + self.nested + "token)"
        else :
           tok = self.nested + "token"
-       self.put_local ("int", "pos", tok + self.div + "8")
-       self.put_local ("int", "bit", tok + self.mod + "8")
+       if self.js :
+          # JavaScript "/" is float division (table [10.375] is undefined):
+          # the byte index and the bit come from bit operations instead
+          self.put_local ("int", "pos", "((" + tok + ") >> 3)")
+          self.put_local ("int", "bit", "((" + tok + ") & 7)")
+       else :
+          self.put_local ("int", "pos", tok + self.div + "8")
+          self.put_local ("int", "bit", tok + self.mod + "8")
        if self.rust :
           bit_test = "(table [(pos) as usize] & (1u8 " + self.shl + "(bit as u32)))" + self.unequal + "0"
        else :
@@ -1417,6 +1426,9 @@ class CParser (ToParser) :
              # a method call needs "self." and the record is borrowed
              # (result is still used by the following parser code)
              code = code + self.access + semantic_predicate + " (& " + ent_result + ")"
+          elif self.js :
+             # JavaScript method calls need the explicit "this."
+             code = code + self.access + semantic_predicate + " (" + ent_result + ")"
           else :
              code = code + semantic_predicate + " (" + ent_result + ")"
 
@@ -1466,6 +1478,9 @@ class CParser (ToParser) :
            self.put_func_body ()
            self.put_local ("bool", "result", "true")
            if self.rust :
+              self.put_local (self.mark_type, "position", self.access + "mark" + self.call)
+           elif self.js :
+              # JavaScript method calls need the explicit "this."
               self.put_local (self.mark_type, "position", self.access + "mark" + self.call)
            else :
               self.put_local (self.mark_type, "position", "mark" + self.call)
@@ -1568,8 +1583,8 @@ class CParser (ToParser) :
           symbol = item.symbol_ref
           self.put_if ()
           self.send ("result" + self.log_and)
-          token_ref = self.access if self.rust else ""
-          text_ref = self.nested if self.rust else ""
+          token_ref = self.access if self.rust or self.js else ""
+          text_ref = self.nested if self.rust or self.js else ""
           if symbol.ident != "" and (symbol.multiterminal or not self.use_strings or symbol.text == "") :
              self.put (token_ref + "token" + self.unequal + self.symbolItem (symbol.ident))
           elif symbol.text != "" :

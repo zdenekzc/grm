@@ -37,6 +37,8 @@ Jazyky:
     rust    CParser/CProduct (rust = True) + lang/rust/textio.rs
             (v balíčku lexer.rs), rustc; funguje pro pas.g i cmm.g
             (cmm_quicksort vynechán)
+    js      CParser/CProduct (js = True) + lang/js/textio.js, node;
+            funguje pro pas.g i cmm.g (cmm_quicksort vynechán)
     pascal  generátor (pparser/pproduct) existuje, runtime ne:
             textio.pas má jen TTextInput/TTextOutput pro data, ne
             zdrojový lexér s nextToken/mark/rewind
@@ -56,6 +58,7 @@ Spuštění (wrappery nastavují --lang):
     python3 tests/test_parser_in_cpp.py         # cpp balíček
     python3 tests/test_parser_in_java.py        # java balíček
     python3 tests/test_parser_in_rust.py        # rust balíček
+    python3 tests/test_parser_in_js.py          # js balíček
     python3 tests/test_parser_in.py --lang all  # všechny jazyky
 
 Bez valacu (resp. mcs/mono pro csharp, g++ pro cpp, javac/java pro java,
@@ -261,6 +264,57 @@ fn main ()
    prod.send_{start} (& tree);
    print! ("{{}}", prod.toString ());
 }}
+"""
+
+# JavaScript: the generated parser/product are plain script files (class
+# declarations, global integer enum constants); the node runner loads
+# them with new Function into one function scope, so Lexer/Parser/Product
+# and the enum constants see each other.  pas.g needs a CmmBasic stub
+# (cmm.g declares its own).
+
+JS_BASIC_STUB = """
+class CmmBasic
+{
+   constructor ()
+   {
+      this.src_file = 0;
+      this.src_line = 0;
+      this.src_col = 0;
+   }
+};
+"""
+
+JS_MAIN_TEMPLATE = """// {name}_main.js — runner pro vygenerovaný JS parser + produkt (node)
+// Balíček vytvořil tests/test_parser_in_js.py; spuštění:
+//    node {name}_main.js data/<pripad>.cc
+
+const fs = require ("fs");
+const path = require ("path");
+
+const dir = __dirname;
+let src = "";
+src += fs.readFileSync (path.join (dir, "textio.js"), "utf8") + "\\n";
+// stub bázové třídy (pas.g ji nedeklaruje) musí být ve stejném scope
+// jako parser — proto se přidává do src, ne jako třída tohoto souboru
+src += `{basic}`;
+src += fs.readFileSync (path.join (dir, "{name}_parser.js"), "utf8") + "\\n";
+src += fs.readFileSync (path.join (dir, "{name}_product.js"), "utf8") + "\\n";
+src += `
+   return function run (text)
+   {{
+      var p = new Parser ();
+      p.openString (text);
+      p.nextToken ();
+      var tree = p.parse_{start} ();
+      var prod = new Product ();
+      prod.send_{start} (tree);
+      return prod.toString ();
+   }};
+`;
+
+const run = new Function (src) ();
+const text = fs.readFileSync (process.argv [2], "utf8");
+process.stdout.write (run (text));
 """
 
 # Lexer v code/lexer.py čte první token už v openFile (), proto main
@@ -479,6 +533,28 @@ def generate_rust (grammar, name, out_dir) :
    q.productRust (grammar)
    q.close ()
 
+def generate_js (grammar, name, out_dir) :
+   parser_path = os.path.join (out_dir, name + "_parser.js")
+   product_path = os.path.join (out_dir, name + "_product.js")
+
+   p = CParser ()
+   p.js = True
+   p.set_consts ()
+   p.class_name = "Parser"
+   p.open (parser_path)
+   p.parserJavaScript (grammar)
+   p.close ()
+
+   q = CProduct ()
+   q.js = True
+   q.set_consts ()
+   q.class_name = "Product"
+   q.super_name = "Output"
+   q.parser_header = name + "_parser"
+   q.open (product_path)
+   q.productJavaScript (grammar)
+   q.close ()
+
 # ---------------------------------------------------------------------------
 
 def write_vala_main (name, start, basic, out_dir) :
@@ -534,6 +610,13 @@ def write_rust_main (name, start, basic, out_dir) :
    with open (main_path, "w") as f :
       f.write (RUST_MAIN_TEMPLATE.format (name = name, basic = basic,
                                           start = start))
+   return main_path
+
+def write_js_main (name, start, basic, out_dir) :
+   main_path = os.path.join (out_dir, name + "_main.js")
+   with open (main_path, "w") as f :
+      f.write (JS_MAIN_TEMPLATE.format (name = name, basic = basic,
+                                         start = start))
    return main_path
 
 # ---------------------------------------------------------------------------
@@ -651,6 +734,12 @@ def build_rust (name, out_dir) :
 
 def run_rust (out_dir, name, data_path) :
    proc = subprocess.run ([os.path.join (out_dir, name + "_test.bin"),
+                           data_path], capture_output = True, text = True,
+                          timeout = 30, cwd = ROOT)
+   return proc.stdout
+
+def run_js (out_dir, name, data_path) :
+   proc = subprocess.run (["node", os.path.join (out_dir, name + "_main.js"),
                            data_path], capture_output = True, text = True,
                           timeout = 30, cwd = ROOT)
    return proc.stdout
@@ -780,6 +869,26 @@ LANGS = {
       "tools" : ["rustc"],
       "basic_stub" : RUST_BASIC_STUB,
       # Rust product (Output like vala) dává stejný výstup jako vala
+      "inherit_expected" : True,
+      "check" : None,
+   },
+   "js" : {
+      "title" : "js (cparser/cproduct, node)",
+      "dir" : "parser_in_js",
+      "ext" : "js",
+      "generate" : generate_js,
+      "write_main" : write_js_main,
+      "support" : [("lang/js/textio.js", "textio.js")],
+      "build" : None,
+      "run" : run_js,
+      "run_cmd" : "node {name}_main.js",
+      "cases" : {"pas" : True, "cmm" : True},
+      # quicksort obsahuje příkazy — viz NOTE_QUICKSORT (error () v JS,
+      # jako v pythonu, vyhodí výjimku místo degradovaného parsovaní)
+      "skip_cases" : {"cmm" : ("cmm_quicksort",)},
+      "tools" : ["node"],
+      "basic_stub" : JS_BASIC_STUB,
+      # JS product (Output like vala) dává stejný výstup jako vala
       "inherit_expected" : True,
       "check" : None,
    },
@@ -998,7 +1107,7 @@ def main (argv = None) :
    p.add_argument ("--record", action = "store_true",
                    help = "(re)write the .expected files instead of comparing")
    p.add_argument ("--lang", action = "store", default = "vala",
-                   help = "languages to run: vala, python, csharp, cpp, java, rust, pascal, all")
+                   help = "languages to run: vala, python, csharp, cpp, java, rust, js, pascal, all")
    args = p.parse_args (argv)
 
    langs = sorted (LANGS.keys ()) if args.lang == "all" else [ args.lang ]

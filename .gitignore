@@ -38,6 +38,12 @@ lang/rust/view/lexer.rs
 lang/rust/view/view_introspect.rs
 lang/rust/view/rust-view.bin
 
+# js-view: generated parser/product + copied runtime and demo (translate-cmm.sh, makefile)
+lang/js/view/cmm_parser.js
+lang/js/view/cmm_product.js
+lang/js/view/lexer.js
+lang/js/view/demo.cc
+
 # fltk-view: generated parser/product + copied runtime (translate-cmm.sh, make clean)
 lang/cpp/fltk-view/cmm_parser.h
 lang/cpp/fltk-view/cmm_parser.cpp

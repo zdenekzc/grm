@@ -45,8 +45,8 @@ základ pro adaptaci je `pascal/gibbon/pas/lex0.pas` (globální
 | `java/textio.java` | **`/abc/grm/lang/java/`** (nový port `textio.vala`/`textio.cs`) | současné API pro `cparser.py --java`: `Lexer` + `Output` v package `parserin`, `tokenKind`/`tokenTxt`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuoted*` | **přímo použitelné**; `tests/test_parser_in_java.py` |
 | `java/java-parser/` | **`/abc/java-parser/`** | ručně psaný parser **jazyka Java** (`package cacao.src`; `ClassDef`, `PackageDef`, `Decl`, `Expr`, `Stat`), kompletnější scanner v `Lex.java` (`sy`/`val`/`nextSymbol`) | kostra pro Javu (ne C--): `readChar ()` je prázdné, `buf` se nevytváří, `error ()` je no-op; reference pro scanner, runtime je `java/textio.java` |
 | `java/view/` | gibbon `other/mix/java-view/` | Swing mini IDE (editor, strom, tabulka, překlad přes `javax.tools`) | `javac -d out src/jview/*.java` projde; `build.xml` odkazuje na chybějící `nbproject/build-impl.xml` |
-| `js/lexer.js` | gibbon `other/mix/js/lexer.js` | JS lexer se `lookupKeyword`/`processSeparator`, starší API `token`/`tokenText` | nutná adaptace na nové názvy (`tokenTxt`, `readIdent`, …) |
-| `js/view/` | gibbon `other/mix/js/jsview.html,jsview.py` | prohlížečové mini IDE (easyui + ACE editor + strom) | `python3 jsview.py -p 1234`, otevřít `http://localhost:1234/jsview.html`; CDN závislosti |
+| `js/textio.js` | **`/abc/grm/lang/js/`** (nový port `textio.vala`) | současné API pro `cparser.py --js`: `Lexer` + `Output`, `tokenKind`/`tokenTxt`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuoted*` | **přímo použitelné**; `tests/test_parser_in_js.py` |
+| `js/view/` | gibbon `other/mix/js/jsview.html,jsview.py`, přepsáno | prohlížečové mini IDE (EasyUI + ACE editor + stromy Classes/AST + Properties) nad generovaným JS parserem; Parser output přes `product.py` (reálné predikáty) | `cd lang/js/view && make run`, otevřít `http://localhost:1234/jsview.html`; EasyUI/ACE z CDN |
 | `pascal/textio.pas` | gibbon `other/mix/pas-parser/` | datové I/O (`TToken`, `GetToken`, `IdentTxt`/`NumberTxt`/`StringTxt`), **ne** zdrojový lexér: nemá `NextToken`/`Mark`/`Rewind` | pro `pparser.py` to nestačí — zdrojový lexér chybí; základ pro adaptaci viz `pascal/gibbon/pas/lex0.pas` |
 | `pascal/binio.pas` | **`/abc/grm/lang/pascal/`** (ne gibbon) | binární I/O, na kterém `textio.pas` stojí | gibbon verze nešla přeložit (`adr^` nad `Pointer`, `PChar` u ShortString); tato FPC verze projde |
 | `pascal/main.pas`, `makefile`, `translate.sh` | tamtéž | kostra programu a build pro `pas_parser`/`pas_product` | cesty v `makefile`/`translate.sh` míří na gibbon `view/`; upravit na `../../../grm` a `../../pas.g` |
@@ -54,7 +54,7 @@ základ pro adaptaci je `pascal/gibbon/pas/lex0.pas` (globální
 | `pascal/gibbon/pas/` | **gibbon `other/pascal/pas/`** | `lex0.pas` (1 628 řádků): skutečný lexer pro Pascal i C++ (`TSymbol`, `GetSymbol`, `CheckSymbol`, `IdentVal`/`NumberVal`/`StringVal`), plus front-end `comp0`/`decl0`/`expr0`/`stat0`/`type0`; závisí na `fil0.pas`/`dir0.pas` (součástí) | globální API, bez `class Lexer` a bez `mark`/`rewind`; základ pro Pascal runtime, nutná adaptace |
 | `pascal/gibbon/cpp_p/` | **gibbon `other/pascal/cpp_p/`** | tentýž C++ front-end přepsaný do Pascalu (`cdecl0`, `cexpr0`, `cstat0`) nad `Lex0` | referenční parser, ne runtime pro grm parser |
 | `pascal/gibbon/lib/` | **gibbon `other/pascal/lib/`** | původní `textio.pas` + `binio.pas` z gibbonu (liší se od `pascal/textio.pas`/`binio.pas`) | datové I/O, ne zdrojový lexér |
-| `rust/lexer.rs` | gibbon `other/mix/rust/` | kostra Rust lexeru (`readIdentifier`/`readNumber` vrací `""`) | **nepoužitelné** bez doplnění; `example.rs`, `example2.rs` jsou ukázky vstupu |
+| `rust/textio.rs` | **`/abc/grm/lang/rust/`** (nový port `textio.vala`) | současné API pro `cparser.py --rust`: `Lexer` + `Output`, `tokenKind`/`tokenTxt`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuoted*` | **přímo použitelné**; `tests/test_parser_in_rust.py`; `lang/rust/view` je nad ním postavené terminálové IDE (gibbon kostra `lexer.rs`/`example*.rs` byla odstraněna) |
 | `vala/lexer.vala` | gibbon `other/mix/vala-view/` | Vala lexer, starší API (`tokenKind` jako int, `tokenText`, `readIdentifier`) | nutná adaptace na `tokenTxt`/`TokenKind`/`translate` |
 | `vala/textio.vala` | **`/abc/grm/lang/vala/`** (ne gibbon) | současný Vala lexer: `TokenKind`, `tokenTxt`, `translate`, `mark`/`rewind` | **přímo použitelné** s `cparser.py --vala` |
 | `vala/view/` | gibbon `other/mix/vala-view/`, upraveno | GTK3 mini IDE; původní `Gtk.SourceView` nahrazen `Gtk.TextView` (gtksourceview3 tady není), přidána akce **Parse Pascal** | `make` vygeneruje `pas_parser.vala`/`pas_product.vala` z `lang/pas.g` a přeloží; `make run` spustí GUI |
@@ -71,15 +71,17 @@ základ pro adaptaci je `pascal/gibbon/pas/lex0.pas` (globální
 | Vala | `lang/vala/textio.vala` | z `/abc/grm/lang/vala`, aktuální API; `lang/vala/view` je nad ním postavené mini IDE s akcí Parse Pascal |
 | C# | `lang/csharp/textio.cs` | nový port `textio.vala` do C#, aktuální API; `tests/test_parser_in_csharp.py` (mcs/mono) |
 | Java | `lang/java/textio.java` | nový port `textio.vala` do Javy (package `parserin`), aktuální API; `tests/test_parser_in_java.py` (javac/java) |
+| Rust | `lang/rust/textio.rs` | nový port `textio.vala` do Rustu, aktuální API; `tests/test_parser_in_rust.py` (rustc); `lang/rust/view` je nad ním postavené terminálové IDE |
+| JS | `lang/js/textio.js` | nový port `textio.vala` do JavaScriptu, aktuální API; `tests/test_parser_in_js.py` (node); `lang/js/view` je nad ním postavené EasyUI IDE v prohlížeči |
 | Pascal | `lang/pascal/gibbon/pas/lex0.pas` | globální `sy`/`GetSymbol`, bez `mark`/`rewind`; `lang/pascal/textio.pas` je jen datové I/O, takže class runtime pro generovaný parser ještě chybí |
 
-Pro JS a Rust se v gibbonu **nenašel** lexer s aktuálním API —
-jen starší generace (`token`/`tokenText`, `readIdentifier`), která se musí
-přejmenovat a doplnit (`processSeparator`, `translate`, `mark`/`rewind`,
-rozhodovací tabulky). `java/java-parser/` (z `/abc/java-parser`) je kostra
-parseru jazyka Java; jako reference scanneru zůstává, runtime pro C-- je
-`java/textio.java`. Projekty `java-view` a `csharp-view` jsou použitelné
-jako malá IDE samy o sobě; generovaný parser v nich ale není zapojený.
+Původní gibbon lexery pro JS a Rust (`token`/`tokenText`,
+`readIdentifier`) byly nahrazené novými porty `textio.vala`
+(`lang/js/textio.js`, `lang/rust/textio.rs`). `java/java-parser/`
+(z `/abc/java-parser`) je kostra parseru jazyka Java; jako reference
+scanneru zůstává, runtime pro C-- je `java/textio.java`. Projekty
+`java-view` a `csharp-view` jsou použitelné jako malá IDE samy o sobě;
+generovaný parser v nich ale není zapojený.
 
 ## Vala: parser + view
 
@@ -108,7 +110,7 @@ cd lang/pascal && fpc -Fu. -Mdelphiunicode textio.pas          # rc=0 (27 warnin
 fpc -Fu. -Mdelphiunicode pas_parser.pas                        # pparser: nil u string pole
 cd lang/cpp/fltk-view && make                                  # rc=0 (fltk-view.bin)
 cd lang/vala/view && make && timeout 3 ./vala-view.bin         # rc=0 / 124 (GUI běží)
-node --check lang/js/lexer.js                                  # rc=0
-rustc --crate-type lib --edition 2015 lang/rust/lexer.rs       # rc=0 (jen kostra)
+node --check lang/js/textio.js                                  # rc=0
+cd lang/js/view && make && python3 jsview.py -p 1234 &          # EasyUI IDE v prohlížeči
 pkg-config --modversion gtksourceview-3.0                      # chybí
 ```

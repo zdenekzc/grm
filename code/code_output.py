@@ -710,6 +710,13 @@ class CodeOutput (Output) :
 
        "initialization"
        if self.pascal or self.csharp or self.java or self.vala or self.js :
+          if self.js and func_obj.is_constructor :
+             # a derived JavaScript class must call super () before it
+             # assigns its own fields (this.x = ...)
+             if func_obj.cls != "" and func_obj.cls in self.code.item_dict :
+                super_class = self.code.item_dict [func_obj.cls].super_class
+                if super_class != "" :
+                   self.putLn ("super ();")
           for init in func_obj.init_list :
               self.put_assign (self.access + init [0], init [1])
               self.new_line ()
@@ -996,7 +1003,7 @@ class CodeOutput (Output) :
           return ".len () as i32"
        elif self.csharp :
           return ".Count"
-       elif self.vala :
+       elif self.vala or self.js :
           return ".length"
        else :
           return ".size ()"
@@ -1038,7 +1045,8 @@ class CodeOutput (Output) :
    def string_length (self, expr) :
        if self.csharp :
           return expr + ".Length"
-       elif self.vala :
+       elif self.vala or self.js :
+          # Vala/JavaScript: length is a property, not a method
           return expr + ".length"
        elif self.java :
           return expr + ".length ()"
@@ -1159,7 +1167,7 @@ class CodeOutput (Output) :
              self.push_back = "Add"
           elif self.java :
              self.push_back = "add"
-          elif self.rust :
+          elif self.rust or self.js :
              self.push_back = "push"
           elif self.c :
              self.push_back = "g_array_append_vals"

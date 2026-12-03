@@ -1,117 +1,84 @@
+#!/usr/bin/env python3
+"""
+jsview.py — HTTP server pro js-view (EasyUI IDE v prohlížeči).
+
+Servuje adresář lang/js/view/ (jsview.html, lexer.js, cmm_parser.js,
+cmm_product.js, demo.cc) a navíc:
+
+    POST /parse  tělo požadavku = C-- zdroj → produkt přes product.py
+                 (cmm_comp se skutečnými predikáty), viz lang/rust/view
+
+Spuštění (make run):  python3 jsview.py -p 1234
+Prohlížeč:            http://localhost:1234/jsview.html
+"""
 
 from __future__ import print_function
 
 try :
-   from SocketServer import TCPServer
-   from SimpleHTTPServer import SimpleHTTPRequestHandler
-except :
    from socketserver import TCPServer
    from http.server import SimpleHTTPRequestHandler
+except ImportError :
+   from SocketServer import TCPServer
+   from SimpleHTTPServer import SimpleHTTPRequestHandler
 
-import sys, socket, json, urllib.request, optparse
+import os, sys, socket, subprocess, tempfile, optparse
 
-# https://www.jeasyui.com/tutorial/datagrid/datagrid20.php
-
-tree = [
-           { "id": 100, "text": "classes",
-             "children" : [
-                 { "id": 110, "text": "C", "kind": "cls", "children" : [
-                       { "id": 111, "text": "x", "type": "int", "kind": "var" },
-                       { "id": 112, "text": "y", "type": "int", "kind": "var" },
-                    ]
-                 },
-                 { "id": 120, "text": "D", "kind": "cls", "children" : [
-                       { "id": 121, "text": "show", "type": "void", "kind": "func", "children" : [
-                             { "id": 121, "text": "txt", "type": "string", "kind": "param", }
-                          ]
-                       },
-                       { "id": 123, "text": "hide", "type": "void", "kind": "func", },
-                    ]
-                 }
-              ]
-           },
-           { "id": 300, "text":"files",
-             "children" : [
-                 { "id": 301, "text": "cone.html" },
-                 { "id": 302, "text": "cube.html" },
-                 { "id": 302, "text": "jgraph-diagram.html" },
-                 { "id": 302, "text": "jgraph-layout.html" },
-                 { "id": 302, "text": "jgraph-tree.html" },
-                 { "id": 302, "text": "webgl.html" },
-             ]
-           }
-       ]
-
-table = {
-            "total" : 3,
-            "rows" :
-            [
-                { "name": "block", "type": "rectangle",
-                  "x": 97, "y": 27, "width": 200, "height": 160,
-                  "pen": "orange", "brush": "yellow", },
-
-                { "name": "left", "type": "ellipse",
-                  "x": 40, "y": 40, "width": 40, "height": 40,
-                  "pen": "cornflowerblue", "brush": "blue" },
-
-                { "name": "right", "type": "ellipse",
-                  "x": 120, "y": 40, "width": 40, "height": 40,
-                  "pen": "cornflowerblue", "brush": "blue" },
-            ]
-        }
-
-properties = [
-               { "name": "Name",  "value" : "Abc", "group": "first" },
-               { "name": "Value", "value" : 7, "group": "first", "editor":"numberbox"},
-               { "name": "Checked", "value" : True, "group": "second" },
-             ]
+HERE = os.path.dirname (os.path.abspath (__file__))
+ROOT = os.path.abspath (os.path.join (HERE, "..", "..", ".."))
 
 
-def str_to_bytes (s) :
-    if sys.version_info >= (3,) :
-       return bytes (s, "ascii")
-    else :
-       return bytes (s)
+class Handler (SimpleHTTPRequestHandler) :
 
+   def do_GET (self) :
+      SimpleHTTPRequestHandler.do_GET (self)
 
-class MyHandler (SimpleHTTPRequestHandler):
+   def do_POST (self) :
+      if self.path != "/parse" :
+         self.send_error (404, "unknown endpoint")
+         return
 
-     def do_GET(self):
-         if self.path=="/tree.json":
-            self.send_response (200)
-            self.send_header ("Content-type", "application/json")
-            self.end_headers ()
-            self.wfile.write (str_to_bytes(json.dumps(tree)))
-            return
-         if self.path=="/table.json":
-            self.send_response (200)
-            self.send_header ("Content-type", "application/json")
-            self.end_headers ()
-            self.wfile.write (str_to_bytes(json.dumps(table)))
-            return
-         if self.path=="/properties.json":
-            self.send_response (200)
-            self.send_header ("Content-type", "application/json")
-            self.end_headers ()
-            self.wfile.write (str_to_bytes(json.dumps(properties)))
-            return
-         SimpleHTTPRequestHandler.do_GET (self)
+      length = int (self.headers.get ("Content-Length", "0"))
+      source = self.rfile.read (length).decode ("utf-8")
+
+      fd, path = tempfile.mkstemp (suffix = ".cc", prefix = "js-view-")
+      try :
+         with os.fdopen (fd, "w") as f :
+            f.write (source)
+         proc = subprocess.run (
+            ["python3", os.path.join (HERE, "product.py"), path],
+            capture_output = True, text = True, timeout = 60, cwd = ROOT)
+         output = proc.stdout
+         if output == "" :
+            output = proc.stderr
+      finally :
+         os.unlink (path)
+
+      data = output.encode ("utf-8")
+      self.send_response (200)
+      self.send_header ("Content-Type", "text/plain; charset=utf-8")
+      self.send_header ("Content-Length", str (len (data)))
+      self.end_headers ()
+      self.wfile.write (data)
+
 
 options = optparse.OptionParser ()
-options.add_option ("-p", "--port", dest="port", default = 1234, action="store", help="Web server TCP port number")
+options.add_option ("-p", "--port", dest = "port", default = 1234,
+                     action = "store",
+                     help = "Web server TCP port number")
 (opts, args) = options.parse_args ()
 port = int (opts.port)
 
-server = TCPServer (("", port), MyHandler)
+# statické soubory servuj z adresáře view bez ohledu na cwd
+os.chdir (HERE)
+
+server = TCPServer (("", port), Handler)
 server.socket.setsockopt (socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
+print ("js-view: serving %s at http://localhost:%d/jsview.html" %
+       (HERE, port))
 try :
-   print ("serving at port", port)
    server.serve_forever ()
 except KeyboardInterrupt :
    print ("Control C received, shutting down the web server")
 finally :
    server.socket.close ()
-
-# kate: indent-width 1; show-tabs true; replace-tabs true; remove-trailing-spaces all
-
