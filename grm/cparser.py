@@ -56,14 +56,17 @@ class CParser (ToParser) :
        result = name
 
        if self.rust :
-          type_name = self.subst (grammar, type_name)
-          type = grammar.struct_dict [type_name]
-          result = ""
+          # Structures are flattened into the base record; a field of the
+          # same name may live in several subtypes under different types,
+          # so resolve the composed name through the DECLARING type (the
+          # one given by the rule), not through the substituted base.
+          type = grammar.struct_dict.get (type_name, None)
           while type != None and name not in type.fields :
-             result = "inner." + result
              type = type.super_type
           if type != None :
-             result = result + type.fields [name].composed_name
+             result = type.fields [name].composed_name
+          else :
+             result = name
 
        # "params" (C#) / "type" (Rust) must be escaped at the use site,
        # consistently with the declaration in declareStruct ().
@@ -87,9 +90,15 @@ class CParser (ToParser) :
    #     else :
    #        return param
 
-   def storeLoc (self, param) :
+   def storeLoc (self, grammar, param, type_name = "") :
        if self.rust :
-          self.putLn (self.access + "storeLocation (" + param + ".inner);")
+          # Structures composed into the base record are stored in place;
+          # a grammar with a real root (TBasic) keeps it in "inner".
+          if type_name != "" and self.subst (grammar, type_name) == self.base_name :
+             target = param
+          else :
+             target = param + ".inner"
+          self.putLn (self.access + "storeLocation (& mut " + target + ");")
        else :
           self.putLn (self.access + "storeLocation (" + param + ");")
 
@@ -146,6 +155,21 @@ class CParser (ToParser) :
    def selectKeywords (self, grammar) :
        self.put_func ("lookupKeyword", cls = self.class_name)
        self.put_func_body ()
+
+       if self.rust :
+          # the character-tree lookup needs byte based comparisons and
+          # substring slicing; a plain if-chain is simpler and just as good
+          # for a few hundred keywords
+          self.put_local ("string", "s", self.nested + "tokenTxt.clone ()")
+          for name in sorted (grammar.keyword_dict) :
+             self.put_if ()
+             self.send (self.string_compare ("s", self.quote (name)))
+             self.put_then ()
+             self.put_begin ()
+             self.put_assign (self.access + "token", self.symbolItem ("KEYWORD_" + name))
+             self.put_end ()
+          self.put_func_end ()
+          return
 
        if self.cpp and len (grammar.keyword_dict) > 0 :
           # klícová slova pres Dictionary (nenulove jen pri shode); pri nenalezeni
@@ -212,7 +236,9 @@ class CParser (ToParser) :
            if name in grammar.separator_dict :
               self.put_assign (self.access + "token", self.symbolItem (grammar.separator_dict[name].ident))
            if level > 1 :
-              if self.vala :
+              if self.rust :
+                 self.putLn (self.nested + "tokenTxt.push (" + self.nested + "inpCh);")
+              elif self.vala :
                  # string + char is not allowed in Vala
                  self.put_assign (self.nested + "tokenTxt", self.nested + "tokenTxt + " + self.nested + "inpCh.to_string ()")
               else :
@@ -247,7 +273,12 @@ class CParser (ToParser) :
        self.selectBranch (grammar, tree, 1, "")
 
        self.put_if ()
-       self.send (self.nested + "token" + self.equal + self.nested + "separator") # !?
+       if self.rust :
+          # "separator" is a grammar symbol (the parser's token), not a
+          # field of the scanner
+          self.send (self.access + "token" + self.equal + self.symbolItem ("separator"))
+       else :
+          self.send (self.nested + "token" + self.equal + self.nested + "separator")
        self.put_then ()
        self.put_begin ()
        self.putLn (self.access + "stop (" + self.quote ("Unknown separator") + self.string_suffix + ");")
@@ -283,8 +314,9 @@ class CParser (ToParser) :
 
    def declareEnumTypes (self, grammar) :
        for enum in grammar.enum_list :
-           if self.vala and len (enum.values) == 0 :
-              # an empty enum is illegal in Vala: emit a placeholder value
+           if (self.vala or self.rust) and len (enum.values) == 0 :
+              # an empty enum is illegal in Vala and uninhabited in Rust:
+              # emit a placeholder value
               self.put_enum (enum.enum_name)
               self.put_enum_item ("none")
               self.put_enum_end ()
@@ -332,7 +364,7 @@ class CParser (ToParser) :
    def declareEnum (self, grammar, type) :
        for enum_name in type.enums :
            enum = type.enums [enum_name]
-           if self.vala and len (enum.values) == 0 :
+           if (self.vala or self.rust) and len (enum.values) == 0 :
               self.put_enum (enum.enum_name)
               self.put_enum_item ("none")
               self.put_enum_end ()
@@ -758,6 +790,11 @@ class CParser (ToParser) :
        else :
           super_name = ""
 
+       if self.rust :
+          # Option <Box <...>> field tests (param.body != None) compare
+          # the composed record; Clone is handy for by-value helpers
+          self.putLn ("#[derive(Clone, PartialEq)]")
+
        self.put_class (type.type_name, above = super_name)
        self.put_public ()
 
@@ -840,9 +877,12 @@ class CParser (ToParser) :
        cls = type.type_name
        self.put_func (type.type_name, constructor = True, cls = cls, inline = True)
        for field in type.field_list :
-           if getattr (field, 'is_raw', False) :
+           if getattr (field, 'is_raw', False) and not (self.rust and field.is_enum) :
               continue # ma vlastni konstruktor (napr. Memory)
-           if field.field_name != type.tag_name :
+           # the type's own tag is set below; every other field is listed
+           # in the constructor. A Rust struct literal must name all
+           # fields, so the tags are initialized there too.
+           if field.field_name != type.tag_name or self.rust :
               if field.is_bool :
                  value = "false"
               elif field.is_enum :
@@ -855,6 +895,9 @@ class CParser (ToParser) :
                  elif self.vala :
                     # empty enum got a placeholder 'none' value for Vala
                     value = field.field_type + ".none"
+                 elif self.rust :
+                    # ... and for Rust
+                    value = field.field_type + "::none"
               elif field.is_utiny :
                  value = "0"
               elif field.is_tiny :
@@ -963,6 +1006,9 @@ class CParser (ToParser) :
           method_name = func_dict [rule_name]
           if no_param :
              self.putLn (self.access + method_name + self.call + ";")
+          elif self.rust :
+             # the custom methods take the record by reference
+             self.putLn (self.access + method_name + " (& result);")
           else :
              self.putLn (self.access + method_name + " (result);")
 
@@ -996,7 +1042,11 @@ class CParser (ToParser) :
           # stejne ji vola condition () a stejne ji definuje cmm_comp.py
           # (is_signal_slot (self) bez parametru)
           if not m.no_param and m.param_type != "" :
-             self.put_param ("item", self.pointer (self.subst (grammar, m.param_type)))
+             if self.rust :
+                # semantic predicates only inspect the record
+                self.put_param ("item", "& " + self.pointer (self.subst (grammar, m.param_type)))
+             else :
+                self.put_param ("item", self.pointer (self.subst (grammar, m.param_type)))
           self.put_func_body ()
           if m.is_bool :
              self.put_return ("false")
@@ -1028,17 +1078,37 @@ class CParser (ToParser) :
            self.send (self.equal)
            if self.csharp or self.java :
               self.send (self.symbol_name + "." + grammar.symbols [symbol.inx].ident)
+           elif self.rust :
+              self.send (self.symbolItem (symbol.ident))
            else :
               self.send (str (symbol.inx))
            self.put_then ()
            self.put_begin (only_one = True)
-           self.put_return (self.quote (symbol.alias))
+           if self.rust :
+              self.put_return (self.quote (symbol.alias) + self.string_suffix)
+           else :
+              self.put_return (self.quote (symbol.alias))
            self.put_end (only_one = True)
 
-       self.put_return (self.quote ("<unknown symbol>"))
+       if self.rust :
+          self.put_return (self.quote ("<unknown symbol>") + self.string_suffix)
+       else :
+          self.put_return (self.quote ("<unknown symbol>"))
        self.put_func_end ()
 
    # --------------------------------------------------------------------------
+
+   def tokenKindField (self) :
+       # Rust parser does not inherit the scanner: the token kind lives in
+       # the inner Lexer, the grammar symbol in the parser itself
+       if self.rust :
+          return self.nested + "tokenKind"
+       return self.access + "tokenKind"
+
+   def tokenKindValue (self, name) :
+       if self.rust :
+          return "TokenKind::" + name
+       return self.nested + name
 
    def declareTranslate (self) :
        # Vala: Lexer.nextToken () calls the virtual translate ();
@@ -1047,7 +1117,7 @@ class CParser (ToParser) :
        self.put_func_body ()
 
        self.put_if ()
-       self.send (self.access + "tokenKind" + self.equal + self.nested + "nameToken") # !?
+       self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("nameToken"))
        self.put_then ()
        self.put_begin ()
        self.put_assign (self.access + "token", self.symbolItem ("IDENT"))
@@ -1056,7 +1126,7 @@ class CParser (ToParser) :
 
        self.send ("else")
        self.put_if ()
-       self.send (self.access + "tokenKind" + self.equal + self.nested + "numberToken")
+       self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("numberToken"))
        self.put_then ()
        self.put_begin ()
        self.put_assign (self.access + "token", self.symbolItem ("NUMBER"))
@@ -1065,7 +1135,7 @@ class CParser (ToParser) :
        # realna cisla (2.5, 1e6, 0.1f) - bez tohoto vetve by byla separator
        self.send ("else")
        self.put_if ()
-       self.send (self.access + "tokenKind" + self.equal + self.nested + "realToken")
+       self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("realToken"))
        self.put_then ()
        self.put_begin ()
        self.put_assign (self.access + "token", self.symbolItem ("REAL_NUMBER"))
@@ -1073,7 +1143,7 @@ class CParser (ToParser) :
 
        self.send ("else")
        self.put_if  ()
-       self.send (self.access + "tokenKind" + self.equal + self.nested + "charToken")
+       self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("charToken"))
        self.put_then ()
        self.put_begin ()
        self.put_assign (self.access + "token", self.symbolItem ("CHAR_LITERAL"))
@@ -1081,7 +1151,7 @@ class CParser (ToParser) :
 
        self.send ("else")
        self.put_if ()
-       self.send (self.access + "tokenKind" + self.equal + self.nested + "stringToken")
+       self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("stringToken"))
        self.put_then ()
        self.put_begin ()
        self.put_assign (self.access + "token", self.symbolItem ("STRING_LITERAL"))
@@ -1089,7 +1159,7 @@ class CParser (ToParser) :
 
        self.send ("else")
        self.put_if ()
-       self.send (self.access + "tokenKind" + self.equal + self.nested + "eofToken")
+       self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("eofToken"))
        self.put_then ()
        self.put_begin ()
        self.put_assign (self.access + "token", self.symbolItem ("NONE"))
@@ -1120,9 +1190,19 @@ class CParser (ToParser) :
        self.send (self.access + "token" + self.unequal +"sym")
        self.put_then ()
        self.put_begin ()
-       self.putLn (self.access + "stop (" + self.access + "tokenToString (sym)" + self.string_suffix + " + " + self.quote (" expected") + self.string_suffix + ");")
+       if self.rust :
+          # String + String is not defined; tokenToString already returns
+          # a String, the literal is &str. The message goes through a local
+          # so that stop () borrows self only once.
+          self.putLn ("let msg = " + self.access + "tokenToString (sym) + " + self.quote (" expected") + ";")
+          self.putLn (self.access + "stop (msg);")
+       else :
+          self.putLn (self.access + "stop (" + self.access + "tokenToString (sym)" + self.string_suffix + " + " + self.quote (" expected") + self.string_suffix + ");")
        self.put_end (semicolon = True)
-       self.putLn (self.nested + "nextToken" + self.call + ";")
+       if self.rust :
+          self.putLn (self.access + "nextToken" + self.call + ";")
+       else :
+          self.putLn (self.nested + "nextToken" + self.call + ";")
        self.put_func_end ()
 
        self.put_func ("testSymbols", type = "bool", cls = self.class_name, inline = True)
@@ -1150,16 +1230,21 @@ class CParser (ToParser) :
        elif self.csharp or self.vala :
           tok = "(int) " + self.nested + "token"
        elif self.rust :
-          tok = self.nested + "token as i32"
+          # the grammar symbol is the parser's own "token" (the scanner's
+          # token kind is a different enum); Vec/array indices are usize
+          tok = self.access + "token as i32"
        elif self.pascal :
           tok = "ord (" + self.nested + "token)"
        else :
           tok = self.nested + "token"
        self.put_local ("int", "pos", tok + self.div + "8")
        self.put_local ("int", "bit", tok + self.mod + "8")
-       bit_test = "table [pos] " + self.bit_and + " (1" + self.shl + "bit)"
-       if self.java or self.csharp or self.vala or self.rust :
-          bit_test = "(" + bit_test + ")" + self.unequal + "0"
+       if self.rust :
+          bit_test = "(table [(pos) as usize] & (1u8 " + self.shl + "(bit as u32)))" + self.unequal + "0"
+       else :
+          bit_test = "table [pos] " + self.bit_and + " (1" + self.shl + "bit)"
+          if self.java or self.csharp or self.vala :
+             bit_test = "(" + bit_test + ")" + self.unequal + "0"
        self.put_return (bit_test)
        self.put_func_end ()
 
@@ -1171,14 +1256,19 @@ class CParser (ToParser) :
 
        self.put_func ("stop", cls = self.class_name, inline = True, alt_name = "stop_str")
        self.put_func_body ()
-       self.putLn (self.access + "stop (" + self.quote ("Unexpected ") + self.string_suffix + " + " + self.access + "tokenToString (" + self.access + "token));")
+       if self.rust :
+          self.putLn ("let msg = " + self.quote ("Unexpected ") + self.string_suffix + " + & " + self.access + "tokenToString (" + self.access + "token);")
+          self.putLn (self.access + "stop (msg);")
+       else :
+          self.putLn (self.access + "stop (" + self.quote ("Unexpected ") + self.string_suffix + " + " + self.access + "tokenToString (" + self.access + "token));")
        self.put_func_end ()
 
    # --------------------------------------------------------------------------
 
    def declareStoreLocation (self, grammar) :
        self.put_func ("storeLocation", cls = self.class_name)
-       self.put_param ("item", self.pointer (self.base_name))
+       # the Rust scanner fields are written in place: &mut base record
+       self.put_param ("item", self.pointer (self.base_name), ref = self.rust)
        self.put_func_body ()
        self.put_assign ("item" + self.arrow + "src_file", self.nested + "getTokenFileInx" + self.call)
        self.put_assign ("item" + self.arrow + "src_line", self.nested + "getTokenLine" + self.call)
@@ -1263,7 +1353,9 @@ class CParser (ToParser) :
                     # code = code + "token ==" + symbol.ident
                     code = code + self.access + "isSymbol (" + self.symbolItem (symbol.ident) + ")"
                  else :
-                    code = code + self.access + "tokenTxt" + self.equal + self.quote (symbol.text)
+                    # tokenTxt is a scanner field
+                    text_ref = self.nested if self.rust else self.access
+                    code = code + text_ref + "tokenTxt" + self.equal + self.quote (symbol.text)
        else :
           num = self.findCollection (grammar, collection)
           # code = "set_" + str (num) + " [token / 8] & 1 << token % 8"
@@ -1294,6 +1386,10 @@ class CParser (ToParser) :
           method = grammar.method_dict.get (semantic_predicate, None)
           if method != None and method.param_type == "" :
              code = code + self.access + semantic_predicate + self.call
+          elif self.rust :
+             # a method call needs "self." and the record is borrowed
+             # (result is still used by the following parser code)
+             code = code + self.access + semantic_predicate + " (& " + ent_result + ")"
           else :
              code = code + semantic_predicate + " (" + ent_result + ")"
 
@@ -1342,7 +1438,10 @@ class CParser (ToParser) :
            self.put_func ("test_" + str (inx), type = "bool", cls = self.class_name)
            self.put_func_body ()
            self.put_local ("bool", "result", "true")
-           self.put_local (self.mark_type, "position", "mark" + self.call)
+           if self.rust :
+              self.put_local (self.mark_type, "position", self.access + "mark" + self.call)
+           else :
+              self.put_local (self.mark_type, "position", "mark" + self.call)
            self.checkFromExpression (grammar, expr)
            self.putLn (self.access + "rewind (position);")
            self.put_return ("result")
@@ -1442,10 +1541,12 @@ class CParser (ToParser) :
           symbol = item.symbol_ref
           self.put_if ()
           self.send ("result" + self.log_and)
+          token_ref = self.access if self.rust else ""
+          text_ref = self.nested if self.rust else ""
           if symbol.ident != "" and (symbol.multiterminal or not self.use_strings or symbol.text == "") :
-             self.put ("token" + self.unequal + self.symbolItem (symbol.ident))
+             self.put (token_ref + "token" + self.unequal + self.symbolItem (symbol.ident))
           elif symbol.text != "" :
-             self.put ("tokenTxt" + self.unequal + self.quote (symbol.text))
+             self.put (text_ref + "tokenTxt" + self.unequal + self.quote (symbol.text))
           else :
              self.put (self.access + "check (" + str (symbol.inx) + ");")
           self.put_then ()
@@ -1457,7 +1558,12 @@ class CParser (ToParser) :
        self.send ("result")
        self.put_then ()
        self.put_begin ()
-       self.putLn (self.nested + "nextToken" + self.call + ";")
+       if self.rust :
+          # must go through the parser wrapper, which also updates the
+          # grammar symbol from the re-read token kind
+          self.putLn (self.access + "nextToken" + self.call + ";")
+       else :
+          self.putLn (self.nested + "nextToken" + self.call + ";")
        self.put_end (semicolon = True)
 
    # -----------------------------------------------------------------------
@@ -1583,7 +1689,11 @@ class CParser (ToParser) :
 
        if rule.rule_mode != "new" and rule.rule_mode != "modify" :
           if self.rust :
-             self.put_local (self.pointer (self.subst (grammar, rule.rule_type)), "result")
+             # Rust has no null for the value type: a dummy record keeps
+             # the binding initialized on every path (the rule assigns it
+             # in all branches, but the compiler cannot see through stop ())
+             self.put_local (self.pointer (self.subst (grammar, rule.rule_type)),
+                             "result", self.newItem (grammar, rule.rule_type))
           else :
              self.put_local (self.pointer (self.subst (grammar, rule.rule_type)), "result", self.null)
        if rule.rule_mode == "new" :
@@ -1594,7 +1704,7 @@ class CParser (ToParser) :
              if rule.tag_name != type.tag_name or rule.tag_value != type.tag_value :
                 grammar.error ("Internal tag mismatch")
 
-          self.storeLoc ("result")
+          self.storeLoc (grammar, "result", rule.rule_type)
           if grammar.show_tree :
              self.put_monitor (self.access + "openObject", "result")
 
@@ -1681,7 +1791,10 @@ class CParser (ToParser) :
                  if rule.name in grammar.predicate_on_choose :
                     func_name = grammar.predicate_on_choose [rule.name]
                     self.put_if ()
-                    self.send (self.access + func_name + " (result)")
+                    if self.rust :
+                       self.send (self.access + func_name + " (& result)")
+                    else :
+                       self.send (self.access + func_name + " (result)")
                     self.put_then ()
                     self.put_begin ()
                     opened_if = True
@@ -1698,14 +1811,21 @@ class CParser (ToParser) :
            elif isinstance (item, Execute) :
               if item.no_param :
                  self.putLn (self.access + item.name + self.call + ";")
+              elif self.rust :
+                 self.putLn (self.access + item.name + " (& " + item.current_result + ");")
               else :
                  self.putLn (self.access + item.name + " (" + item.current_result + ");")
            elif isinstance (item, New) :
               self.put_local (self.pointer (self.subst (grammar, rule.rule_type)), "store", "result")
               self.put_local (self.pointer (self.subst (grammar, item.new_type)), item.current_result, self.newItem (grammar, item.new_type))
-              self.storeLoc (item.current_result)
+              self.storeLoc (grammar, item.current_result, item.new_type)
               self.put_assign (item.current_result + self.arrow + self.fieldItem (grammar, rule.rule_type, item.store_name), self.store_pointer ("store"))
-              self.put_assign ("result", item.current_result)
+              if self.rust :
+                 # the following items still fill result0 (tag, fields):
+                 # Rust would have moved it
+                 self.put_assign ("result", item.current_result + ".clone ()")
+              else :
+                 self.put_assign ("result", item.current_result)
               if grammar.show_tree :
                  self.put_monitor ("openObject", item.current_result)
                  opened_branch = True
@@ -1767,13 +1887,18 @@ class CParser (ToParser) :
           self.put (item.current_result + self.assign)
        if item.variable != ""  :
           self.put (item.current_result + self.arrow +
-                    self.identifier (item.variable) + self.assign)
+                    self.fieldItem (grammar, rule.rule_type, item.variable) + self.assign)
 
        if item.variable != "" :
           self.put_store_pointer ()
        if item.add :
           self.put_store_box ()
 
+       if self.rust and not (item.select_item or item.continue_item or item.return_item) \
+             and (item.modify or (item.rule_ref != None and item.rule_ref.rule_mode == "modify")) :
+          # a modify rule returns the record it filled: Rust needs it
+          # assigned back (other targets mutate it in place)
+          self.put (item.current_result + self.assign)
        self.put (self.access + "parse_" + item.rule_name)
 
        params = ""
@@ -1830,7 +1955,11 @@ class CParser (ToParser) :
           else :
              func = "unknown"
 
-          self.putLn (self.nested + func + self.call + ";")
+          if self.rust :
+             # the parser wrapper advances the scanner and re-translates
+             self.putLn (self.access + func + self.call + ";")
+          else :
+             self.putLn (self.nested + func + self.call + ";")
        else :
           if symbol.ident != "" and not (self.use_strings and symbol.text != "") :
              self.putLn (self.access + "checkSymbol (" +self.symbolItem (symbol.ident) + ");")
@@ -1908,6 +2037,10 @@ class CParser (ToParser) :
 
        # constructor
        self.put_func (self.class_name, cls = self.class_name, constructor = True)
+       if self.rust :
+          # struct fields have no defaults in Rust; "token" is not part of
+          # the scanner struct, so initialize it explicitly
+          self.put_init ("token", self.symbolItem ("NONE"))
        self.put_func_body ()
        if self.cpp and len (grammar.keyword_dict) > 0 :
           for name in sorted (grammar.keyword_dict) :
@@ -1922,6 +2055,26 @@ class CParser (ToParser) :
           self.send (self.class_name)
           self.new_line ()
           self.put_begin ()
+
+          # The Rust parser does not inherit the scanner, so the scanner
+          # entry points the other targets inherit are forwarded here.
+          # nextToken/rewind must re-run translate (): the grammar symbol
+          # is derived from the token kind, it is not scanner state.
+          self.putLn ("")
+          self.putLn ("pub fn openFile (& mut self, path : & str) { self.inner.openFile (path); }")
+          self.putLn ("pub fn openString (& mut self, text : & str) { self.inner.openString (text); }")
+          self.putLn ("pub fn nextToken (& mut self) { self.inner.nextToken (); self.translate (); }")
+          self.putLn ("pub fn mark (& mut self) -> i32 { self.inner.mark () }")
+          self.putLn ("pub fn rewind (& mut self, pos : i32) { self.inner.rewind (pos); self.translate (); }")
+          self.putLn ("pub fn error (& mut self, msg : String) { self.inner.error (& msg); }")
+          # readX () advances the scanner: translate () must follow, else the
+          # grammar symbol would still describe the consumed literal
+          for fn_name in ["readIdent", "readNumber", "readReal", "readString",
+                          "readCharAsString", "readQuotedString",
+                          "readQuotedCharAsString"] :
+             self.putLn ("pub fn " + fn_name + " (& mut self) -> String { let r = self.inner." +
+                         fn_name + " (); self.translate (); r }")
+          self.putLn ("")
 
        self.put_method_declarations (self.class_name)
 
@@ -2080,8 +2233,13 @@ class CParser (ToParser) :
        self.putLn ("#![allow(warnings, unused)]")
        self.putLn ()
 
-       self.putLn ("mod lexer;")
-       self.putLn ("use lexer::Lexer;")
+       # the parser is a module of the crate: the scanner is declared once
+       # by the crate root (mod lexer;) and imported from there
+       self.putLn ("use crate::lexer::*;")
+       if self.base_name not in grammar.struct_dict :
+          # the grammar does not declare its structure base (pas.g): it is
+          # provided by the crate root, like the Vala BASIC_STUB
+          self.putLn ("use crate::" + self.base_name + ";")
        self.putLn ()
 
        initSymbols (grammar)

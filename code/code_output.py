@@ -108,8 +108,9 @@ class CodeOutput (Output) :
              self.send (")")
 
        elif self.rust :
-          if public :
-             self.send ("pub")
+          # the generated structs live in their own modules, so they and
+          # their fields/methods must be visible from the main module
+          self.send ("pub")
           self.send ("struct")
           self.send (name)
           self.new_line ()
@@ -213,6 +214,7 @@ class CodeOutput (Output) :
        elif self.rust :
           if name == "type" :
              name = "type_" # !?
+          self.send ("pub")
           self.send (name)
           self.send (":")
           self.send (type)
@@ -253,7 +255,8 @@ class CodeOutput (Output) :
           self.new_line ()
        else :
           if self.rust :
-             self.putLn ("#[derive(Eq, PartialEq)]")
+             self.putLn ("#[derive(Eq, PartialEq, Clone, Copy)]")
+             self.send ("pub")
           if self.csharp or self.vala :
              self.send ("public")
           self.send ("enum")
@@ -474,11 +477,13 @@ class CodeOutput (Output) :
           self.send (":")
           self.send (type)
        elif self.rust :
-          if ref :
-             self.send ("&")
+          # parameters are not C pointers: "ref" names a &mut binding
           self.send ("mut")
           self.send (name)
           self.send (":")
+          if ref :
+             self.send ("&")
+             self.send ("mut")
           self.send (type)
        elif self.js :
           self.send (name)
@@ -551,6 +556,7 @@ class CodeOutput (Output) :
                 self.send ("function")
              self.send (name)
        elif self.rust :
+          self.send ("pub")
           if func_obj.is_constructor :
              self.send ("fn")
              self.send ("new")
@@ -830,6 +836,12 @@ class CodeOutput (Output) :
           self.put (var)
           self.send (")")
           self.send (";")
+       elif self.rust :
+          # no postfix increment in Rust
+          self.put (var)
+          self.send ("+=")
+          self.send ("1")
+          self.send (";")
        else :
           self.put (var)
           self.send ("++")
@@ -971,11 +983,17 @@ class CodeOutput (Output) :
    def vector_item (self, index) :
        if self.java :
           return ".get (" + index + ")"
+       elif self.rust :
+          # the generated indices are int (i32), Vec indexes with usize
+          return "[(" + index + ") as usize]"
        else :
           return "[" + index + "]"
 
    def vector_size (self) :
-       if self.csharp :
+       if self.rust :
+          # keep the generated int (i32) indices/comparisons
+          return ".len () as i32"
+       elif self.csharp :
           return ".Count"
        elif self.vala :
           return ".length"
@@ -1043,6 +1061,11 @@ class CodeOutput (Output) :
           return "new " + type
 
    def is_class (self, expr, type) :
+       if self.rust :
+          # structures are flattened into one enum-tagged record: concrete
+          # alternatives are selected by their tag (condOrType), so an
+          # untagged type test cannot distinguish anything
+          return "true"
        return expr + self.arrow + "conv_" + type + self.call + self.unequal + self.null
        """
        if self.pascal :
@@ -1056,6 +1079,10 @@ class CodeOutput (Output) :
        """
 
    def type_cast (self, type, expr) :
+       if self.rust :
+          # no inheritance and no conv_ methods: the composed record already
+          # carries every field of every subtype
+          return expr
        return expr + self.arrow + "conv_" + type + self.call
        """
        if self.pascal :
