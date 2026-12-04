@@ -33,7 +33,7 @@
         <PackageName Value="LCL"/>
       </Item2>
     </RequiredPackages>
-    <Units Count="5">
+    <Units Count="6">
       <Unit0>
         <Filename Value="PasView.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -61,6 +61,11 @@
         <IsPartOfProject Value="True"/>
         <UnitName Value="Pas_Product"/>
       </Unit4>
+      <Unit5>
+        <Filename Value="passem.pas"/>
+        <IsPartOfProject Value="True"/>
+        <UnitName Value="PasSem"/>
+      </Unit5>
     </Units>
   </ProjectOptions>
   <CompilerOptions>

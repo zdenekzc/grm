@@ -15,7 +15,7 @@ interface
 uses
   Classes, SysUtils, Forms, Controls, Graphics, Dialogs, StdCtrls, ExtCtrls,
   ComCtrls, Menus, Grids, SynHighlighterPas, SynEdit,
-  LexerUnit, Pas_Parser;
+  LexerUnit, Pas_Parser, PasSem;
 
 type
 
@@ -54,8 +54,10 @@ type
 
   private
     parsedEditor: TSynEdit;      // editor of the shown tree
+    sem: TSemantics;             // semantics of the shown tree (passem.pas)
     procedure AddPage (title: string; control: TControl);
     procedure AddNode (up: TTreeNode; role: string; node: CmmBasic; depth: integer);
+    procedure AddScope (up: TTreeNode; scope: TScope; depth: integer);
   public
     function CurrentEditor: TSynEdit;
     procedure OpenFile (fileName: string);
@@ -219,10 +221,28 @@ begin
   end;
 end;
 
+{ symbols of a scope (module, class, record, procedure) }
+procedure TMainForm.AddScope (up: TTreeNode; scope: TScope; depth: integer);
+var
+  i: integer;
+  sym: TSymbol;
+  item: TTreeNode;
+begin
+  if (scope = nil) or (depth > 20) then exit;
+  for i := 0 to scope.list.Count - 1 do
+  begin
+    sym := TSymbol (scope.list [i]);
+    item := TreeView.Items.AddChildObject (up, sym.name + ' : ' + sym.kindName, sym.decl);
+    if (sym.scope <> nil) and (sym.scope.owner = sym) then
+      AddScope (item, sym.scope, depth + 1);
+  end;
+end;
+
 function TMainForm.ParseEditor (editor: TSynEdit): boolean;
 var
   p: Parser;
   tree: TModule;
+  i: integer;
 begin
   result := false;
   if editor = nil then exit;
@@ -235,11 +255,24 @@ begin
       p.openString (editor.Lines.Text);
       p.nextToken;
       tree := p.parse_module_decl;
+      // semantics: symbols, names (used units from the directory of the file)
+      FreeAndNil (sem);
+      sem := TSemantics.Create;
+      sem.searchDir := ExtractFilePath (editor.Hint);
+      sem.analyze (tree);
+
       TreeView.Items.BeginUpdate;
       AddNode (nil, '', tree, 0);
+      if (sem.module <> nil) and (sem.module.scope <> nil) then
+        AddScope (TreeView.Items.AddChild (nil, 'symbols'), sem.module.scope, 0);
       TreeView.Items.EndUpdate;
       if TreeView.Items.Count > 0 then TreeView.Items [0].Expand (false);
-      Info.Append ('parsed ' + editor.Hint);
+      Info.Append ('parsed ' + editor.Hint + ': ' + IntToStr (sem.defs.Count) + ' declarations, ' +
+                   IntToStr (sem.refs.Count) + ' names, ' + IntToStr (Length (sem.unresolved)) + ' not found');
+      for i := 0 to High (sem.unresolved) do
+        if i < 30 then
+          Info.Append ('   not found: ' + sem.unresolved [i].name + ' (line ' +
+                       IntToStr (sem.unresolved [i].node.src_line) + ')');
       result := true;
     except
       on e: ELexerError do
@@ -265,6 +298,7 @@ procedure TMainForm.TreeViewSelectionChanged (Sender: TObject);
 var
   node: CmmBasic;
   fill: TPropFiller;
+  sym: TSymbol;
 begin
   PropertyGrid.RowCount := 1;
   if TreeView.Selected = nil then exit;
@@ -275,6 +309,16 @@ begin
     fill.grid := PropertyGrid;
     fill.row ('type', node.type_name);
     node.properties (fill);
+    if sem <> nil then
+    begin
+      sym := sem.symbolOf (node);
+      if sym <> nil then
+      begin
+        fill.row ('symbol', sym.describe);
+        if (sym.decl <> nil) and (sym.decl.src_line > 0) then
+          fill.row ('declared', 'line ' + IntToStr (sym.decl.src_line) + ', col ' + IntToStr (sym.decl.src_col));
+      end;
+    end;
   finally
     fill.Free;
   end;

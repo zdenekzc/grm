@@ -13,6 +13,7 @@ make          # translate.sh (pas_parser.pas, pas_product.pas) + pastest (fpc)
 make test     # pastest na ../p2c/examples/*.pas, vypis produktu
 ./pastest soubor.pas ...     # parse: "OK soubor" nebo chyba
 ./pastest -p soubor.pas      # parse a vypis zdroje produktem
+./pastest -s soubor.pas      # parse a semantika: pocty, jmena, ktera nebyla nalezena
 ```
 
 ## Soubory
@@ -22,7 +23,8 @@ make test     # pastest na ../p2c/examples/*.pas, vypis produktu
 | `lexerunit.pas` | `Lexer` (komentare `{ }`, `(* *)`, `//`, retezce `'...'` s `''`, `#13`, `$FF`, `1..5`; identifikatory malymi pismeny jako `code/lexer.py`), `mark` / `rewind`, `Output` pro produkty |
 | `translate.sh` | `grm/cparser.py --pascal`, `grm/cproduct.py --pascal` (vystup se negeneruje do gitu) |
 | `pastest.pas` | test z prikazove radky |
-| `PasView.lpi`, `PasView.lpr`, `mainwindow.pas`, `mainwindow.lfm` | IDE: editory (SynEdit) v zalozkach, Compile > Parse (F9) - strom AST vlevo (vygenerovane `subitems`), vlastnosti vybraneho uzlu vpravo (`properties`), kurzor na misto uzlu; chyba do okna dole a kurzor na ni. Drive PascalScript (Run), ten je pryc. |
+| `passem.pas` | semantika (krok 1, nahrazuje byvale `lang/pascal/sem` v Pythonu): `TSymbol`, `TScope`, `TSemantics` - pruchody po parsovani jako ve starem prevodniku: deklarace (konstanty, typy, vyctove konstanty, zaznamy a tridy s vlastnim rozsahem, rodic tridy, dopredne tridy, promenne, procedury s parametry, `result`, `self`, implementace `TFoo.Bar`, forward a interface + implementace), navazani jmen (`TIdentExpr`, `TDirectiveExpr`, jmena typu), jednotky z `uses` (`<adresar>/<jmeno>.pas`, deklarace interface), standardni identifikatory (`std.pas`). Pole zaznamu (`a.b`, `with`) az s typy vyrazu (dalsi krok: `exprevl`, `typeevl`). |
+| `PasView.lpi`, `PasView.lpr`, `mainwindow.pas`, `mainwindow.lfm` | IDE: editory (SynEdit) v zalozkach, Compile > Parse (F9) - strom AST vlevo (vygenerovane `subitems`) a pod nim symboly modulu, vlastnosti vybraneho uzlu vpravo (`properties`, symbol a misto deklarace), kurzor na misto uzlu; chyba a nenalezena jmena do okna dole. Drive PascalScript (Run), ten je pryc. |
 
 Pascalovy vystup generatoru (2026-12-04) se drive neprekladal: `end` / `;` pred `else`
 (`code_output.py` `pascal_fixup`), `exit (value)` misto `result :=` v predikatech,
