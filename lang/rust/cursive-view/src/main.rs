@@ -33,7 +33,8 @@ use theme::{build_theme, look, LOOK_TVISION};
 // příkazy palety
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Cmd {
+pub enum Cmd {
+    Palette,
     Open,
     Parse,
     Save,
@@ -55,6 +56,7 @@ const CMDS : &[Cmd] = &[
 
 fn cmd_name(c : Cmd) -> &'static str {
     match c {
+        Cmd::Palette => "Command Palette",
         Cmd::Open => "Open File…",
         Cmd::Parse => "Parse C--",
         Cmd::Save => "Save",
@@ -69,13 +71,14 @@ fn cmd_name(c : Cmd) -> &'static str {
     }
 }
 
-fn cmd_key(c : Cmd) -> &'static str {
+pub fn cmd_key(c : Cmd) -> &'static str {
     match c {
+        Cmd::Palette => "Ctrl-P",
         Cmd::Open => "Ctrl-O",
         Cmd::Parse => "Ctrl-R",
         Cmd::Save => "Ctrl-S",
-        Cmd::ShowAst => "2",
-        Cmd::ShowClasses => "1",
+        Cmd::ShowAst => "Ctrl-A",
+        Cmd::ShowClasses => "Ctrl-C",
         Cmd::ToggleProps => "Ctrl-P",
         Cmd::NextTab => "Ctrl-T",
         Cmd::CloseTab => "Ctrl-W",
@@ -164,8 +167,12 @@ fn help_dialog(siv: &mut Cursive) {
         text.push_str(&format!("  {:<12} {}\n", cmd_key(*c), cmd_name(*c)));
     }
     text.push_str("\n  Tab          focus editor → tree → properties\n");
-    text.push_str("  Ctrl-A / Ctrl-C   AST / Classes in the left panel\n");
-    text.push_str("  click        tab headers and tree items are clickable\n");
+    text.push_str("  arrows, PgUp/PgDn  cursor / selection\n");
+    text.push_str("  Enter (tree) jump to src_line of the node\n");
+    text.push_str("  Space (tree) expand / collapse\n");
+    text.push_str("  F10          open the menubar (File View Run Help)\n");
+    text.push_str("\n  Mouse: tree items, AST/Classes headers, tab titles and\n");
+    text.push_str("  the status bar hints are clickable; wheel scrolls the tree.\n");
     text.push_str("  arrows, PgUp/PgDn  cursor / selection\n");
     text.push_str("  Enter (tree) jump to src_line of the node\n");
     text.push_str("  Space (tree) expand / collapse\n");
@@ -186,8 +193,9 @@ fn palette_dialog(siv: &mut Cursive, shared: &SharedRef) {
         .title("Command palette"));
 }
 
-fn run_cmd(siv: &mut Cursive, shared: &SharedRef, cmd: Cmd) {
+pub fn run_cmd(siv: &mut Cursive, shared: &SharedRef, cmd: Cmd) {
     match cmd {
+        Cmd::Palette => palette_dialog(siv, shared),
         Cmd::Open => open_dialog(siv, shared),
         Cmd::Parse => do_parse(siv, shared),
         Cmd::Save => save_current(siv, shared),

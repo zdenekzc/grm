@@ -66,7 +66,7 @@ zdroje).
 | `Tab` | fokus editor → strom → properties → editor |
 | `↑ ↓`, `PgUp/PgDn`, `Home/End` | pohyb kurzoru / výběru |
 | `Enter` | ve stromu skok na `src_line` uzlu |
-| klik myší | ve stromu vybere položku (zobrazí Properties), kolečko posouvá; hlavičky AST/Classes a názvy záložek v rámu okna jsou také klikatelné |
+| klik myší | ve stromu vybere položku (zobrazí Properties), kolečko posouvá; hlavičky AST/Classes, názvy záložek v rámu okna i hints na stavovém řádku jsou klikatelné (spustí příkaz) |
 | `Space` | ve stromu rozbalit/sbalit |
 | `← →` | ve stromu sbalit (na rodiče) / rozbalit |
 | `Ctrl-Q` | konec |

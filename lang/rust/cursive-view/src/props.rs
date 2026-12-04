@@ -8,9 +8,10 @@
 #![allow(warnings)]
 
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Mutex;
 
 use cursive::direction::Direction;
-use cursive::event::{Event, EventResult, Key};
+use cursive::event::{Event, EventResult, Key, MouseButton, MouseEvent};
 use cursive::vec::Vec2;
 use cursive::view::{CannotFocus, View};
 use cursive::{Printer, Rect};
@@ -161,22 +162,25 @@ impl View for PropsView {
 
 // ---------------------------------------------------------------------------
 // StatusView — TV stavový řádek dole: šedý pruh, černý text, červené
-// klávesy, vpravo jméno souboru.
+// klávesy, vpravo jméno souboru. Hints jsou klikatelné (spustí příkaz).
 
 pub struct StatusView {
     shared: SharedRef,
+    /// pozice hints z posledního vykreslení (start_x, délka, příkaz)
+    hint_rects: Mutex<Vec<(usize, usize, crate::Cmd)>>,
 }
 
 impl StatusView {
     pub fn new(shared: SharedRef) -> StatusView {
-        StatusView { shared }
+        StatusView { shared, hint_rects: Mutex::new(Vec::new()) }
     }
 }
 
-/// jedna položka stavového řádku: klávesa + popis
+/// jedna položka stavového řádku: klávesa + popis + příkaz
 struct StatusHint {
     key: &'static str,
     label: &'static str,
+    cmd: crate::Cmd,
 }
 
 impl View for StatusView {
@@ -200,15 +204,20 @@ impl View for StatusView {
         let shared = self.shared.borrow();
         // vlevo hinty, vpravo status zprávu a jméno souboru
         let hints = [
-            StatusHint { key: "Ctrl-P", label: "Palette" },
-            StatusHint { key: "Ctrl-O", label: "Open" },
-            StatusHint { key: "Ctrl-R", label: "Parse" },
-            StatusHint { key: "Ctrl-S", label: "Save" },
-            StatusHint { key: "Ctrl-T", label: "Next tab" },
-            StatusHint { key: "F1", label: "Help" },
-            StatusHint { key: "Ctrl-Q", label: "Quit" },
+            StatusHint { key: "Ctrl-O", label: "Open", cmd: crate::Cmd::Open },
+            StatusHint { key: "Ctrl-R", label: "Parse", cmd: crate::Cmd::Parse },
+            StatusHint { key: "Ctrl-S", label: "Save", cmd: crate::Cmd::Save },
+            StatusHint { key: "Ctrl-A", label: "AST", cmd: crate::Cmd::ShowAst },
+            StatusHint { key: "Ctrl-C", label: "Classes", cmd: crate::Cmd::ShowClasses },
+            StatusHint { key: "Ctrl-P", label: "Palette", cmd: crate::Cmd::Palette },
+            StatusHint { key: "F1", label: "Help", cmd: crate::Cmd::Help },
+            StatusHint { key: "Ctrl-Q", label: "Quit", cmd: crate::Cmd::Quit },
         ];
         let mut x = 1usize;
+        {
+            let mut rects = self.hint_rects.lock().unwrap();
+            rects.clear();
+        }
         for hint in hints.iter() {
             let klen = hint.key.chars().count();
             let llen = hint.label.chars().count();
@@ -237,30 +246,61 @@ impl View for StatusView {
                     p.print((xx, 0), "│");
                 },
             );
+            // celý hint je klikatelný (spustí příkaz)
+            self.hint_rects.lock().unwrap().push((x, klen + llen, hint.cmd));
             x += klen + llen + 4;
         }
 
-        // vpravo: status + jméno souboru
+        // vpravo: status zpráva (ořezaná) + jméno souboru
         let status = shared.status.clone();
         let tab = shared.current();
-        let right = match &tab.path {
+        let path_txt = match &tab.path {
             Some(p) => p.display().to_string(),
             None => tab.title.clone(),
         };
-        let right = if status.is_empty() {
-            right
-        } else {
-            format!("{} — {}", status, right)
-        };
-        let rx = w.saturating_sub(right.chars().count() + 1);
+        let rx = w.saturating_sub(path_txt.chars().count() + 1);
         if rx > x + 1 {
             printer.with_color(
                 cursive::theme::ColorStyle::new(l.status_fg, l.status_bg),
                 |p| {
-                    p.print((rx, 0), &right);
+                    p.print((rx, 0), &path_txt);
                 },
             );
         }
+        if !status.is_empty() && rx > x + 3 {
+            // zpráva těsně vlevo od jména souboru, ořezaná na dostupné místo
+            let avail = rx.saturating_sub(x + 3);
+            let status_txt : String = status.chars().take(avail).collect();
+            let sx = rx.saturating_sub(status_txt.chars().count() + 2);
+            printer.with_color(
+                cursive::theme::ColorStyle::new(l.status_key, l.status_bg),
+                |p| {
+                    p.print((sx, 0), &status_txt);
+                },
+            );
+        }
+    }
+
+    fn on_event(&mut self, event: Event) -> EventResult {
+        // klik na hint spustí příkaz (přes callback s přístupem ke Cursive)
+        if let Event::Mouse {
+            event: MouseEvent::Press(MouseButton::Left),
+            position,
+            offset,
+        } = event
+        {
+            let x = position.x.saturating_sub(offset.x);
+            let hit = self.hint_rects.lock().unwrap().iter().find_map(
+                |(sx, len, cmd)| ((*sx..sx + *len).contains(&x)).then_some(*cmd),
+            );
+            if let Some(cmd) = hit {
+                let shared = self.shared.clone();
+                return EventResult::Consumed(Some(cursive::event::Callback::from_fn(
+                    move |siv| crate::run_cmd(siv, &shared, cmd),
+                )));
+            }
+        }
+        EventResult::Ignored
     }
 
     fn required_size(&mut self, _constraint: Vec2) -> Vec2 {
@@ -268,6 +308,9 @@ impl View for StatusView {
     }
 
     fn take_focus(&mut self, _direction: Direction) -> Result<EventResult, CannotFocus> {
-        Err(CannotFocus)
+        // focusable kvůli klikům na hints (cursive doručuje mouse press
+        // jen focusable views); do Tab cyklu panelů se nedostane — každý
+        // panel si Tab obsluhuje sám a ukazuje na další panel
+        Ok(EventResult::Consumed(None))
     }
 }
