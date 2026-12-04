@@ -111,40 +111,45 @@ const fn zed_look() -> Look {
 }
 
 const fn tvision_look() -> Look {
+    // barvy Midnight Commandera v Tango terminálu (vzorkováno z MATE
+    // Terminalu): panelová modř = Tango Sky Blue 3 (#3465a4), tmavší
+    // desktop = Sky Blue 4 (#204a87), teal lišty a výběr = cyan (#06989a),
+    // černý text na výběru (#2e3436), světle šedé rámečky (#d3d7cf), žlutá
+    // Butter (#fce94f)
     Look {
-        bg: CGA_BLUE,
-        bg_desktop: CGA_BLUE_DEEP,
-        bg_panel: CGA_BLUE,
-        bg_sel: CGA_LCYAN,
-        sel_fg: CGA_BLUE,
-        bg_line: CGA_BLUE_LINE,
-        fg: CGA_WHITE,
-        fg_dim: CGA_LGRAY,
-        fg_muted: CGA_LGRAY,
-        accent: CGA_LCYAN,
-        ok: CGA_LGREEN,
-        warn: CGA_YELLOW,
-        error: CGA_LRED,
-        status_bg: CGA_LGRAY,
-        status_fg: CGA_BLACK,
-        status_key: CGA_LRED,
-        frame: CGA_CYAN,
-        frame_focus: CGA_LCYAN,
-        title: CGA_WHITE,
-        title_focus: CGA_YELLOW,
-        shadow: CGA_DGRAY,
+        bg: rgb(0x3465a4),
+        bg_desktop: rgb(0x204a87),
+        bg_panel: rgb(0x3465a4),
+        bg_sel: rgb(0x06989a),
+        sel_fg: rgb(0x2e3436),
+        bg_line: rgb(0x4a76a8),
+        fg: rgb(0xd3d7cf),
+        fg_dim: rgb(0xa8b2c0),
+        fg_muted: rgb(0xa8b2c0),
+        accent: rgb(0x729fcf),
+        ok: rgb(0x8ae234),
+        warn: rgb(0xfce94f),
+        error: rgb(0xef2929),
+        status_bg: rgb(0x06989a),
+        status_fg: rgb(0x2e3436),
+        status_key: rgb(0x204a87),
+        frame: rgb(0xd3d7cf),
+        frame_focus: rgb(0xffffff),
+        title: rgb(0xd3d7cf),
+        title_focus: rgb(0xfce94f),
+        shadow: rgb(0x555753),
         icon_func: "ƒ",
         syn: [
-            CGA_WHITE,     // Text
-            CGA_LGRAY,     // Comment
-            CGA_YELLOW,    // Keyword
-            CGA_LCYAN,     // Type
-            CGA_LRED,      // Str
-            CGA_LGREEN,    // Num
-            CGA_LMAGENTA,  // Preproc
-            CGA_LCYAN,     // Func
-            CGA_CYAN,      // Op
-            CGA_LGRAY,     // Punct
+            rgb(0xd3d7cf), // Text
+            rgb(0xa8b2c0), // Comment
+            rgb(0xfce94f), // Keyword
+            rgb(0x729fcf), // Type
+            rgb(0x8ae234), // Str
+            rgb(0xf57900), // Num
+            rgb(0xad7fa8), // Preproc
+            rgb(0xe9b96e), // Func
+            rgb(0x729fcf), // Op
+            rgb(0xa8b2c0), // Punct
         ],
     }
 }

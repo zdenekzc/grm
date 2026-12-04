@@ -13,13 +13,16 @@ Výchozí je **Zed** (One Dark, jako textový rust-view); nový vzhled
 (inspirace viz [článek o cursive](https://cafbit.com/post/cursive_writing_terminal_applications_in_rust/),
 sám článek se stylem nezabývá):
 
-- modrá plocha (`#0000AA`), okna s dvojitým cyan rámem (`╔═╗`), funkce
-  ve stromu se značí `ƒ` (v Zed vzhledu jednotně puntík),
-- titulek aktivního okna žlutý, neaktivního bílý, rámy se podle fokusu
-  zesvětlí,
-- šedý stavový řádek (`#AAAAAA`) s černým textem a červenými klávesami,
-- zvýrazňování syntaxe v CGA barvách (klíčová slova žlutě, typy světle
-  cyan, řetězce světle červeně, komentáře šedě, …),
+- barvy jako **Midnight Commander v Tango terminálu**: panelová modř
+  `#3465a4`, desktop `#204a87`, teal lišty a výběr `#06989a` s černým
+  textem, rámečky světle šedé `#d3d7cf`; funkce ve stromu se značí `ƒ`
+  (v Zed vzhledu jednotně puntík),
+- titulek aktivního okna žlutý (`#fce94f`), rámy se podle fokusu
+  zesvětlí na bílou,
+- teal stavový řádek s tmavě modrými klávesami,
+- zvýrazňování syntaxe v Tango barvách (klíčová slova žlutě, typy
+  světle sky, řetězce zeleně, čísla oranžově, preprocesor purpurově,
+  komentáře šedě, …),
 - menu nahoře (`File View Run Help`, otevře se **F10** nebo kliknutím),
 - stíny pod dialogy (`theme.shadow`).
 

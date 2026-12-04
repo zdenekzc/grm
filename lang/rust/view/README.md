@@ -13,8 +13,10 @@ kreslí se ANSI truecolor sekvencemi, klávesy i myš (SGR mouse) čte
 ## Vzhled
 
 Výchozí paleta je One Dark / Zed, stejná jako u cursive-view; vzhled
-**Turbo Vision** (modrá plocha, cyan výběry, žlutá klíčová slova, šedý
-TV stavový řádek s červenými klávesami) se zapne `./rust-view.bin --tv`
+**Turbo Vision** s barvami Midnight Commandera v Tango terminálu
+(panelová modř `#3465a4`, desktop `#204a87`, teal výběr `#06989a`
+s černým textem, světle šedé oddělovače, žlutá klíčová slova, teal
+stavový řádek) se zapne `./rust-view.bin --tv`
 (viz `lang/rust/cursive-view`, oba nástroje sdílejí stejné palety).
 
 ## Build a spuštění
