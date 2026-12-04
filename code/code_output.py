@@ -775,9 +775,9 @@ class CodeOutput (Output) :
        self.unindent ()
        if not only_one or self.rust:
           if self.pascal :
+             # always "end;" - a semicolon before "else" is removed by pascal_fixup
              self.send ("end")
-             if semicolon :
-                self.send (";")
+             self.send (";")
           else :
              self.send ("}")
        self.new_line ()
@@ -814,9 +814,11 @@ class CodeOutput (Output) :
    def put_return (self, value) :
        if self.pascal :
           if value != "result" :
-             self.send ("result")
-             self.send (":=")
+             # return: leave the function (FPC exit (value))
+             self.send ("exit")
+             self.send ("(")
              self.send (value)
+             self.send (")")
              self.send (";")
        else :
           self.send ("return")
@@ -1008,6 +1010,12 @@ class CodeOutput (Output) :
        else :
           return ".size ()"
 
+   def vector_length (self, expr) :
+       "number of items of a list (Pascal: length () of a dynamic array)"
+       if self.pascal :
+          return "length (" + expr + ")"
+       return expr + self.vector_size ()
+
    def put_vector_add (self, param) :
        if self.pascal :
           self.putLn ("setLength (" + param + ", length (" + param + ") + 1); ")
@@ -1054,6 +1062,8 @@ class CodeOutput (Output) :
           return expr + ".len ()"
        elif self.c :
           return "strlen (" + expr + ")"
+       elif self.pascal :
+          return "length (" + expr + ")"
        else :
           return expr + ".length ()"
 
@@ -1116,7 +1126,7 @@ class CodeOutput (Output) :
           self.log_and = " and "
           self.log_or = " or "
           self.log_not = "not " # one space
-          self.bit_and = " & "
+          self.bit_and = " and "
           self.shl = " shl "
           self.div = " div "
           self.mod = " mod "
@@ -1198,3 +1208,16 @@ class CodeOutput (Output) :
 # --------------------------------------------------------------------------
 
 # kate: indent-width 1; show-tabs true; replace-tabs true; remove-trailing-spaces all
+
+# --------------------------------------------------------------------------
+
+def pascal_fixup (fileName) :
+    "generated Pascal: no semicolon before else (statements end with ';', blocks with 'end;')"
+    import re
+    f = open (fileName)
+    text = f.read ()
+    f.close ()
+    text = re.sub (r";(\s*\n\s*else\b)", r"\1", text)
+    f = open (fileName, "w")
+    f.write (text)
+    f.close ()

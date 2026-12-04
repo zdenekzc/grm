@@ -1,10 +1,7 @@
 #!/bin/sh
-
-python ../../view/grm/toparser.py  ../../view/pas/pas.g --code pas_parser.py
-python ../../view/grm/toproduct.py ../../view/pas/pas.g --code pas_product.py
-
-python ../../view/grm/cparser.py  ../../view/pas/pas.g --header pas_parser.hpp --code pas_parser.cpp
-python ../../view/grm/cproduct.py ../../view/pas/pas.g --header pas_product.hpp --code pas_product.cpp --parser pas_parser.h
-
-python ../../view/grm/cparser.py  ../../view/pas/pas.g --pascal --code pas_parser.pas --ns Pas_Parser
-python ../../view/grm/cproduct.py ../../view/pas/pas.g --pascal --code pas_product.pas --ns Pas_Product --parser Pas_Parser
+# translate.sh - vygeneruje Pascal parser a produkt z lang/pas.g pomoci grm/
+# (spousteno z adresare lang/pascal/view; lexer a Output: lexerunit.pas)
+GRM=$(cd ../../../grm && pwd) || exit 1
+G=$(cd ../.. && pwd)/pas.g
+python3 "$GRM/cparser.py"  "$G" --pascal --code pas_parser.pas --ns Pas_Parser || exit 1
+python3 "$GRM/cproduct.py" "$G" --pascal --code pas_product.pas --ns Pas_Product --parser Pas_Parser || exit 1

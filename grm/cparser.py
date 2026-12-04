@@ -16,6 +16,7 @@ if __name__ == "__main__" :
 
 from grammar import Grammar, Rule, Expression, Alternative, Ebnf, Nonterminal, Terminal, Assign, Execute, New, Style, Field
 from output import Output
+from code_output import pascal_fixup
 from symbols import Symbol, initSymbols
 from input import quoteString
 from code_cls import *
@@ -138,7 +139,11 @@ class CParser (ToParser) :
                 substr_end = inx + 1 + base_inx
              else :
                 substr_end = inx + 1 - start_inx + base_inx
-             self.send (self.string_compare ("s." + self.substr + " (" + str (start_inx+base_inx) + "," + str (substr_end) + ")", self.quote (substr)))
+             if self.pascal :
+                # copy (s, start, length) - start from 1, length without the base
+                self.send (self.string_compare ("copy (s, " + str (start_inx+base_inx) + ", " + str (inx + 1 - start_inx) + ")", self.quote (substr)))
+             else :
+                self.send (self.string_compare ("s." + self.substr + " (" + str (start_inx+base_inx) + "," + str (substr_end) + ")", self.quote (substr)))
           self.put_then ()
           self.printKeywordItem (dictionary, inx, name)
        else :
@@ -958,6 +963,8 @@ class CParser (ToParser) :
                     value = "Vec::<Box<" + self.subst (grammar, field.field_type) + ">>::new()"
                  elif self.js :
                     value = "[]"
+                 elif self.pascal :
+                    value = "nil" # empty dynamic array
                  else :
                     value = "" # C/C++: default-initialized member
               else :
@@ -1104,7 +1111,7 @@ class CParser (ToParser) :
 
        for symbol in grammar.symbols :
            self.put_if ()
-           self.send ("value")
+           self.send ("ord (value)" if self.pascal else "value")
            self.send (self.equal)
            if self.csharp or self.java :
               self.send (self.symbol_name + "." + grammar.symbols [symbol.inx].ident)
@@ -1143,7 +1150,7 @@ class CParser (ToParser) :
    def declareTranslate (self) :
        # Vala: Lexer.nextToken () calls the virtual translate ();
        # the generated parser overrides it
-       self.put_func ("translate", cls = self.class_name, override = self.vala)
+       self.put_func ("translate", cls = self.class_name, override = self.vala or self.pascal)   # Lexer.translate is virtual
        self.put_func_body ()
 
        self.put_if ()
@@ -1279,7 +1286,7 @@ class CParser (ToParser) :
           bit_test = "(table [(pos) as usize] & (1u8 " + self.shl + "(bit as u32)))" + self.unequal + "0"
        else :
           bit_test = "table [pos] " + self.bit_and + " (1" + self.shl + "bit)"
-          if self.java or self.csharp or self.vala :
+          if self.java or self.csharp or self.vala or self.pascal :
              bit_test = "(" + bit_test + ")" + self.unequal + "0"
        self.put_return (bit_test)
        self.put_func_end ()
@@ -1538,6 +1545,13 @@ class CParser (ToParser) :
               self.checkFromEbnf (grammar, item)
            inx = inx + 1
 
+   def put_cmp (self, text) :
+       "comparison in a condition (Pascal: in parentheses, 'and' binds tighter than '<>')"
+       if self.pascal :
+          self.send ("(" + text.rstrip (";") + ")")
+       else :
+          self.put (text)
+
    def checkFromEbnf (self, grammar, ebnf) :
        if ebnf.mark == '?' :
           self.put_if ()
@@ -1586,11 +1600,11 @@ class CParser (ToParser) :
           token_ref = self.access if self.rust or self.js else ""
           text_ref = self.nested if self.rust or self.js else ""
           if symbol.ident != "" and (symbol.multiterminal or not self.use_strings or symbol.text == "") :
-             self.put (token_ref + "token" + self.unequal + self.symbolItem (symbol.ident))
+             self.put_cmp (token_ref + "token" + self.unequal + self.symbolItem (symbol.ident))
           elif symbol.text != "" :
-             self.put (text_ref + "tokenTxt" + self.unequal + self.quote (symbol.text))
+             self.put_cmp (text_ref + "tokenTxt" + self.unequal + self.quote (symbol.text))
           else :
-             self.put (self.access + "check (" + str (symbol.inx) + ");")
+             self.put_cmp (self.access + "check (" + str (symbol.inx) + ");")
           self.put_then ()
           self.put_begin ()
           self.put_assign ("result", "false")
@@ -1688,11 +1702,11 @@ class CParser (ToParser) :
           symbol = item.symbol_ref
           self.put_if ()
           if symbol.ident != "" and (symbol.multiterminal or not self.use_strings or symbol.text == "") :
-             self.put (self.access + "token" + self.unequal + self.symbolItem (symbol.ident))
+             self.put_cmp (self.access + "token" + self.unequal + self.symbolItem (symbol.ident))
           elif symbol.text != "" :
-             self.put (self.access + "tokenTxt" + self.unequal + self.quote (symbol.text))
+             self.put_cmp (self.access + "tokenTxt" + self.unequal + self.quote (symbol.text))
           else :
-             self.put (self.access + "check (" + str (symbol.inx) + ")")
+             self.put_cmp (self.access + "check (" + str (symbol.inx) + ")")
           self.put_then ()
           self.put_begin ()
           self.put_return ("false")
@@ -1712,7 +1726,8 @@ class CParser (ToParser) :
        self.put_func ("parse_" + rule.name, self.pointer (self.subst (grammar, rule.rule_type)), cls)
 
        if rule.rule_mode == "modify" :
-          self.put_param ("result", self.pointer (self.subst (grammar, rule.rule_type)))
+          # Pascal: "result" is the implicit function result - parameter "item" (parserFromRule)
+          self.put_param ("item" if self.pascal else "result", self.pointer (self.subst (grammar, rule.rule_type)))
        if rule.store_name != "" :
           self.put_param ("store", self.pointer (self.subst (grammar, rule.store_type)))
 
@@ -1726,6 +1741,8 @@ class CParser (ToParser) :
        self.put_func_body ()
 
        if rule.rule_mode == "modify" :
+          if self.pascal :
+             self.put_assign ("result", "item")
           if grammar.show_tree :
              self.put_monitor (self.access + "reopenObject", "result")
 
@@ -2512,6 +2529,7 @@ if __name__ == "__main__" :
       product.open (codeFileName)
       product.parserPascal (grammar, opts.ns)
       product.close ()
+      pascal_fixup (codeFileName)
    elif product.vala :
       product.open (codeFileName)
       product.parserVala (grammar, opts.ns)

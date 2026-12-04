@@ -15,7 +15,7 @@ if __name__ == "__main__" :
    sys.path.insert (1, os.path.join (work_dir, "..", "code"))
 
 from grammar import Grammar, Rule, Expression, Alternative, Ebnf, Nonterminal, Terminal, Directive, Assign, Style, New, Execute
-from code_output import CodeOutput
+from code_output import CodeOutput, pascal_fixup
 from input import quoteString
 
 # --------------------------------------------------------------------------
@@ -136,7 +136,7 @@ class CProduct (CodeOutput) :
                  return "inx < cnt"
            elif isinstance (item, Terminal) :
               if item.multiterminal_name != "" :
-                 return self.actual_object + self.arrow + self.fieldItem (grammar, self.lastOwner (), item.variable) + self.unequal + '"' + '"'
+                 return self.actual_object + self.arrow + self.fieldItem (grammar, self.lastOwner (), item.variable) + self.unequal + self.quote ("")
            elif isinstance (item, Assign) :
               value = item.value
               if value == "True" :
@@ -149,13 +149,19 @@ class CProduct (CodeOutput) :
        return "false"
        # grammar.error ("Cannot find condition")
 
+   def pascal_paren (self, cond) :
+       "Pascal: comparison joined by or / and in parentheses (they bind tighter than =, <>, <)"
+       if self.pascal :
+          return "(" + cond + ")"
+       return cond
+
    def conditionFromExpression (self, grammar, expr) :
-       result = ""
+       parts = [ ]
        for alt in expr.alternatives :
-           if result != "" :
-              result = result + self.log_or
-           result = result + self.conditionFromAlternative (grammar, alt)
-       return result
+           parts.append (self.conditionFromAlternative (grammar, alt))
+       if len (parts) > 1 :
+          parts = [ self.pascal_paren (c) for c in parts ]
+       return self.log_or.join (parts)
 
    def conditionIsUnknown (self, cond) :
        # return (cond == "unknown")
@@ -199,7 +205,7 @@ class CProduct (CodeOutput) :
              self.codeOneStore (grammar, rule)
           if rule.add_used :
              self.put_local ("int", "inx", "0")
-             self.put_local ("int", "cnt", "param" + self.arrow + self.fieldItem (grammar, rule.rule_type, "items") + self.vector_size ())
+             self.put_local ("int", "cnt", self.vector_length ("param" + self.arrow + self.fieldItem (grammar, rule.rule_type, "items")))
           if rule.rule_mode == "select" :
              self.codeSelect (grammar, rule)
           else :
@@ -377,7 +383,7 @@ class CProduct (CodeOutput) :
           cond = cond + self.log_or
        rule_type = grammar.struct_dict [type_name]
        if rule_type.tag_name != "" :
-           cond = cond + self.actual_object + self.arrow + self.fieldItem (grammar, type_name, rule_type.tag_name) + self.equal + self.enumItem (grammar, rule_type.tag_value)
+           cond = cond + self.pascal_paren (self.actual_object + self.arrow + self.fieldItem (grammar, type_name, rule_type.tag_name) + self.equal + self.enumItem (grammar, rule_type.tag_value))
        elif self.rust :
            # no grammar tag: compare the synthetic runtime type id that the
            # parser stores in the composed record (CParser.composeStructures)
@@ -392,7 +398,7 @@ class CProduct (CodeOutput) :
    def condOrAssign (self, grammar, cond, assign) :
        if cond != "" :
           cond = cond + self.log_or
-       cond = cond + self.actual_object + self.arrow + assign.variable + self.equal + self.enumItem (grammar, ssign.value)
+       cond = cond + self.pascal_paren (self.actual_object + self.arrow + assign.variable + self.equal + self.enumItem (grammar, ssign.value))
        return cond
 
    def condSelectionAlternative (self, grammar, sel_alt) :
@@ -760,7 +766,7 @@ class CProduct (CodeOutput) :
           self.codeChangeType (rule.rule_type)
           if rule.add_used :
              self.put_local ("int", "inx", "0")
-             self.put_local ("int", "cnt", "param0" + self.arrow + self.fieldItem (grammar, rule.rule_type, "items") + self.vector_size ())
+             self.put_local ("int", "cnt", self.vector_length ("param0" + self.arrow + self.fieldItem (grammar, rule.rule_type, "items")))
           if rule.store_name != "" :
              self.codeStore (grammar, rule)
           # postfixovy uzel (index_expr, call_expr, post_inc_expr, ...): <store left:CmmExpr>
@@ -953,12 +959,16 @@ class CProduct (CodeOutput) :
        self.putLn ("interface")
        self.empty_line ()
 
-       self.send ("use")
+       self.send ("uses")
+       self.send ("LexerUnit")   # Output
+       self.no_space ()
+       self.send (",")
        self.send (self.parser_header)
        self.send (";")
        self.putEol ()
        self.empty_line ()
 
+       self.putLn ("type")
        self.put_class (self.class_name, above = self.super_name)
        self.put_public ()
 
@@ -1270,6 +1280,7 @@ if __name__ == "__main__" :
       product.open (codeFileName)
       product.productPascal (grammar)
       product.close ()
+      pascal_fixup (codeFileName)
    elif product.vala :
       product.open (codeFileName)
       product.productVala (grammar)
