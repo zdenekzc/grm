@@ -1,9 +1,11 @@
-// tree.rs — TreeView: levý panel se stromem Classes / AST.
+// tree.rs — TreeView: TV okno vlevo se stromem Classes / AST.
 //
 // Řádky čte přímo ze Shared (Tree.rows, stavěné v model.rs po parse).
-// Klávesy: ↑/↓ výběr (aktualizuje Properties), ← sbalí / na rodiče,
-// → rozbalí, mezerník přepne rozbalení, Enter skočí na src_line uzlu,
-// 1/2 přepnou panel Classes / AST (jako v rust-view).
+// Okno má dvojitý rám a titulek podle aktivního panelu (aktivní okno
+// světlejší rám, žlutý titulek — jako v Turbo Vision). Klávesy: ↑/↓
+// výběr (aktualizuje Properties), ← sbalí / na rodiče, → rozbalí,
+// mezerník přepne rozbalení, Enter skočí na src_line uzlu, 1/2 přepnou
+// panel Classes / AST (jako v rust-view).
 
 #![allow(warnings)]
 
@@ -14,7 +16,7 @@ use cursive::view::{CannotFocus, View};
 use cursive::{Printer, Rect};
 
 use crate::model::{Focus, Icon, LeftTab, SharedRef, TreeKind};
-use crate::theme::{on, on_panel, BG_PANEL, FG, FG_DIM, FG_MUTED};
+use crate::theme::{frame_style, look, on_panel, sel_style, title_style};
 
 pub struct TreeView {
     shared: SharedRef,
@@ -30,14 +32,34 @@ impl View for TreeView {
     fn draw(&self, printer: &Printer) {
         let w = printer.size.x;
         let h = printer.size.y;
-        if w == 0 || h == 0 {
+        if w < 6 || h < 3 {
             return;
         }
-        // pozadí panelu
-        printer.with_color(on_panel(FG), |p| {
+        let iw = w - 2;         // šířka obsahu
+        let ih = h - 2;         // výška obsahu
+        if iw == 0 || ih == 0 {
+            return;
+        }
+        let focused = self.shared.borrow().focus == Focus::Tree;
+
+        // pozadí okna
+        printer.with_color(on_panel(look().fg), |p| {
             for y in 0..h {
                 p.print_hline((0, y), w, " ");
             }
+        });
+        // dvojitý rám (Turbo Vision)
+        printer.with_color(frame_style(focused), |p| {
+            p.print((0, 0), "╔");
+            p.print_hline((1, 0), w - 2, "═");
+            p.print((w - 1, 0), "╗");
+            for y in 1..h - 1 {
+                p.print((0, y), "║");
+                p.print((w - 1, y), "║");
+            }
+            p.print((0, h - 1), "╚");
+            p.print_hline((1, h - 1), w - 2, "═");
+            p.print((w - 1, h - 1), "╝");
         });
 
         let shared = self.shared.borrow();
@@ -46,80 +68,73 @@ impl View for TreeView {
             LeftTab::Classes => &shared.classes,
         };
 
-        // titulek panelu
+        // titulek v horní liště
         let title = match shared.left {
-            LeftTab::Ast => "AST",
-            LeftTab::Classes => "Classes",
+            LeftTab::Ast => " AST ",
+            LeftTab::Classes => " Classes ",
         };
-        printer.with_color(on_panel(crate::theme::ACCENT), |p| {
-            p.print((1, 0), title);
-        });
-
-        let vis = h.saturating_sub(1);
-        if vis == 0 {
-            return;
+        {
+            let title2 = title;
+            printer.with_color(title_style(focused), |p| {
+                p.print((2, 0), title2);
+            });
         }
+
         let rows = &tree.rows;
         if rows.is_empty() {
-            printer.with_color(on_panel(FG_DIM), |p| {
-                p.print((1, 1), "no parse — Ctrl-R");
+            printer.with_color(on_panel(look().fg_dim), |p| {
+                p.print((2, 1), "no parse — Ctrl-R");
             });
             return;
         }
         // jednoduché okno kolem výběru
         let sel = tree.selected.min(rows.len() - 1);
-        let first = sel.saturating_sub(vis / 2);
+        let first = sel.saturating_sub(ih / 2);
 
-        for (row, inx) in (first..rows.len()).take(vis).enumerate() {
+        for (row, inx) in (first..rows.len()).take(ih).enumerate() {
             let r = &rows[inx];
             let y = row + 1;
             let selected = inx == sel;
 
             if selected {
-                printer.with_color(
-                    cursive::theme::ColorStyle::new(crate::theme::WHITE, crate::theme::BG_SEL),
-                    |p| {
-                        p.print_hline((0, y), w, " ");
-                    },
-                );
+                printer.with_color(sel_style(), |p| {
+                    p.print_hline((1, y), iw, " ");
+                });
             }
 
-            let mut x = 1usize;
+            let mut x = 2usize;
             // odsazení
             for _ in 0..r.depth {
-                if x + 2 >= w {
+                if x + 2 >= w - 1 {
                     break;
                 }
-                printer.with_color(on_panel(FG_MUTED), |p| {
+                printer.with_color(on_panel(look().fg_dim), |p| {
                     p.print((x, y), "  ");
                 });
                 x += 2;
             }
             // značka rozbalení
             let mark = if !r.has_children { " " }
-                       else if r.expanded { "▾" } else { "▸" };
-            printer.with_color(on_panel(FG_MUTED), |p| {
+                       else if r.expanded { "▼" } else { "►" };
+            printer.with_color(on_panel(look().fg_dim), |p| {
                 p.print((x, y), mark);
             });
             x += 1;
             // ikona
             let (icon, icon_style) = match r.icon {
-                Icon::Root => ("◆", on_panel(crate::theme::ACCENT)),
-                Icon::Class => ("C", on_panel(crate::theme::YELLOW)),
-                Icon::Func => ("ƒ", on_panel(crate::theme::ACCENT)),
-                Icon::Dot => ("•", on_panel(FG_MUTED)),
+                Icon::Root => ("◆", on_panel(look().accent)),
+                Icon::Class => ("C", on_panel(look().warn)),
+                Icon::Func => ("ƒ", on_panel(look().accent)),
+                Icon::Dot => ("•", on_panel(look().fg_dim)),
             };
             printer.with_color(icon_style, |p| {
                 p.print((x, y), icon);
             });
             x += 1;
             // text
-            let label_style = if selected {
-                cursive::theme::ColorStyle::new(crate::theme::WHITE, crate::theme::BG_SEL)
-            } else {
-                on_panel(FG)
-            };
-            let avail = w.saturating_sub(x + 1);
+            let label_style = if selected { sel_style() }
+                              else { on_panel(look().fg) };
+            let avail = w.saturating_sub(1).saturating_sub(x + 1);
             let text = if r.label.chars().count() > avail {
                 let mut s : String = r.label.chars().take(avail.saturating_sub(1)).collect();
                 s.push('…');
@@ -133,8 +148,8 @@ impl View for TreeView {
             // číslo řádku vpravo
             if r.line > 0 {
                 let line_txt = format!("{}", r.line);
-                let lx = w.saturating_sub(line_txt.chars().count() + 1);
-                printer.with_color(on_panel(FG_MUTED), |p| {
+                let lx = w.saturating_sub(line_txt.chars().count() + 2);
+                printer.with_color(on_panel(look().fg_dim), |p| {
                     p.print((lx, y), &line_txt);
                 });
             }
@@ -220,6 +235,6 @@ impl View for TreeView {
     }
 
     fn important_area(&self, _size: Vec2) -> Rect {
-        Rect::from_size((0, 0), (1, 1))
+        Rect::from_size((1, 1), (1, 1))
     }
 }

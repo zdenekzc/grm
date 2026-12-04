@@ -4,8 +4,28 @@ Stejná funkce jako textový `lang/rust/view` (rust-view), ale postavená na
 knihovně [cursive](https://crates.io/crates) 0.21 s crossterm backendem
 (čistě Rust, nepotřebuje ncurses-devel). Panely: Classes / AST vlevo,
 editor se zvýrazňováním C--/Pascal nebo Parser output uprostřed,
-Properties vpravo, stavový řádek dole. Vzhled je paleta One Dark / Zed,
-stejná jako v rust-view.
+Properties vpravo, stavový řádek dole.
+
+## Vzhled
+
+Výchozí je **TVision** — klasická paleta Turbo Vision / Borland IDE
+(inspirace viz [článek o cursive](https://cafbit.com/post/cursive_writing_terminal_applications_in_rust/),
+sám článek se stylem nezabývá):
+
+- modrá plocha (`#0000AA`), okna s dvojitým cyan rámem (`╔═╗`),
+- titulek aktivního okna žlutý, neaktivního bílý, rámy se podle fokusu
+  zesvětlí,
+- šedý stavový řádek (`#AAAAAA`) s černým textem a červenými klávesami,
+- zvýrazňování syntaxe v CGA barvách (klíčová slova žlutě, typy světle
+  cyan, řetězce světle červeně, komentáře šedě, …),
+- menu nahoře (`File View Run Help`, otevře se **F10** nebo kliknutím),
+- stíny pod dialogy (`theme.shadow`).
+
+Původní One Dark / Zed paleta zůstává: `cursive-view --zed`.
+
+Barvy jsou v `src/theme.rs` ve struktuře `Look` (dvě instance, přepíná
+`set_look ()`); views kreslí přes přístupové funkce (`on ()`,
+`frame_style ()`, `syn_style ()`, …), takže vzhled nezávisí na kódu views.
 
 ## Build a spuštění
 
@@ -33,6 +53,7 @@ zdroje).
 
 | klávesa | akce |
 | --- | --- |
+| `F10` | otevřít menubar (File / View / Run / Help) |
 | `Ctrl-P` | paleta příkazů (Open, Parse, Save, Go to Line, …) |
 | `Ctrl-O` | otevřít soubor (cesta vůči kořeni projektu) |
 | `Ctrl-R` | parsovat aktuální zdroj (AST + Parser output) |

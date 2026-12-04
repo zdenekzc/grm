@@ -62,7 +62,10 @@ Vala (referenční C-like backend).
   **cursive** (crossterm backend, žádné nativní ncurses): panely
   Classes / AST / Properties, editor jako vlastní `View`, Properties se
   dá schovat (`Ctrl-P → Toggle`, `HideableView`), stav v `Arc<Mutex>`,
-  protože cursive vyžaduje Send+Sync views. Build: `cd
+  protože cursive vyžaduje Send+Sync views. Vzhled je ve stylu
+  **Turbo Vision** (modrá plocha, dvojité cyan rámy, žluté titulky,
+  šedý stavový řádek, F10 menubar, stíny dialogů; původní Zed paleta
+  zůstává přes `--zed`). Build: `cd
   lang/rust/cursive-view && make` (první build stáhne crate z crates.io);
   ovládání je v `cursive-view/README.md`.
 - Rust enumy mají navíc `Debug` (potřebuje je `properties ()` ve

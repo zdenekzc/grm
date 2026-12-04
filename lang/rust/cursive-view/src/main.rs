@@ -18,18 +18,16 @@ mod theme;
 mod tree;
 mod view_introspect;
 
-use std::cell::RefCell;
-use std::rc::Rc;
-
 use cursive::event::{Event, Key};
+use cursive::menu;
 use cursive::traits::{Nameable, Resizable, Scrollable};
 use cursive::views::{
-    Dialog, EditView, HideableView, LinearLayout, ResizedView, SelectView, TextView,
+    Dialog, DummyView, EditView, HideableView, LinearLayout, ResizedView, SelectView,
 };
 use cursive::{Cursive, CursiveExt};
 
 use model::{LeftTab, Shared, SharedRef};
-use theme::zed_theme;
+use theme::{build_theme, look, LOOK_ZED};
 
 // ---------------------------------------------------------------------------
 // příkazy palety
@@ -90,21 +88,12 @@ fn cmd_key(c : Cmd) -> &'static str {
 // ---------------------------------------------------------------------------
 // akce nad sdíleným stavem
 
-fn set_status(siv: &mut Cursive, shared: &SharedRef) {
-    let text = shared.borrow().status.clone();
-    if let Some(mut v) = siv.find_name::<TextView>("status") {
-        v.set_content(text);
-    }
-}
-
 fn do_parse(siv: &mut Cursive, shared: &SharedRef) {
     shared.borrow_mut().do_parse();
-    set_status(siv, shared);
 }
 
 fn save_current(siv: &mut Cursive, shared: &SharedRef) {
     shared.borrow_mut().save_current();
-    set_status(siv, shared);
 }
 
 fn next_tab(_siv: &mut Cursive, shared: &SharedRef) {
@@ -151,7 +140,6 @@ fn open_dialog(siv: &mut Cursive, shared: &SharedRef) {
         .content("tests/parsers/")
         .on_submit(move |siv, text| {
             shared2.borrow_mut().open_path(text);
-            set_status(siv, &shared2);
             siv.pop_layer();
         });
     siv.add_layer(Dialog::around(edit.fixed_width(50))
@@ -164,7 +152,6 @@ fn goto_dialog(siv: &mut Cursive, shared: &SharedRef) {
         .on_submit(move |siv, text| {
             let line = text.trim().parse::<i32>().unwrap_or(0);
             shared2.borrow_mut().jump_to_line(line);
-            set_status(siv, &shared2);
             siv.pop_layer();
         });
     siv.add_layer(Dialog::around(edit.fixed_width(20)).title("Go to line"));
@@ -235,6 +222,8 @@ fn main() {
         match arg.as_str() {
             "--parse" => parse_now = true,
             "--no-default" => no_default = true,
+            // původní One Dark / Zed vzhled (výchozí je TVision)
+            "--zed" => theme::set_look(LOOK_ZED),
             _ => {
                 shared.borrow_mut().open_path(&arg);
                 opened = true;
@@ -252,35 +241,73 @@ fn main() {
     }
 
     let mut siv = Cursive::new();
-    siv.set_theme(zed_theme());
+    siv.set_theme(build_theme());
     siv.set_user_data(shared.clone());
 
     // panely
     let tree_view = tree::TreeView::new(shared.clone()).with_name("tree");
     let tabs_view = editor::TabsView::new(shared.clone()).with_name("tabs");
     let props_view = props::PropsView::new(shared.clone()).with_name("props");
-    let header_view = editor::TabHeaderView::new(shared.clone());
-    let status_view = TextView::new(String::new()).with_name("status");
+    let status_view = props::StatusView::new(shared.clone());
 
     let mut columns = LinearLayout::horizontal();
     columns.add_child(tree_view.fixed_width(34));
+    // mezery mezi okny: prosvítá desktop (bg_desktop)
+    columns.add_child(DummyView.fixed_width(1));
     columns.add_child(tabs_view);
+    columns.add_child(DummyView.fixed_width(1));
     columns.add_child(
         HideableView::new(props_view.fixed_width(40)).with_name("props_wrap"),
     );
 
     let root_layout = LinearLayout::vertical()
-        .child(header_view)
         .child(columns)
         .child(status_view);
 
     siv.add_fullscreen_layer(root_layout);
     let _ = siv.focus_name("tabs");
 
-    shared.borrow_mut().info("Ctrl-P palette, F1 help, Ctrl-Q quit".to_string());
-    set_status(&mut siv, &shared);
+    shared.borrow_mut().info("ready".to_string());
+
+    // TV menubar nahoře (File / View / Run / Help)
+    {
+        let s1 = shared.clone();
+        let s2 = shared.clone();
+        siv.menubar()
+            .add_subtree("File", menu::Tree::new()
+                .leaf("Open…        Ctrl-O", move |siv| open_dialog(siv, &s1))
+                .leaf("Save         Ctrl-S", move |siv| save_current(siv, &s2))
+                .delimiter()
+                .leaf("Quit         Ctrl-Q", |siv| siv.quit()));
+        let s3 = shared.clone();
+        let s4 = shared.clone();
+        let s5 = shared.clone();
+        let s6 = shared.clone();
+        let s10 = shared.clone();
+        siv.menubar()
+            .add_subtree("View", menu::Tree::new()
+                .leaf("AST          2", move |siv| show_left(siv, &s3, LeftTab::Ast))
+                .leaf("Classes      1", move |siv| show_left(siv, &s4, LeftTab::Classes))
+                .delimiter()
+                .leaf("Toggle Properties", move |siv| toggle_props(siv, &s5))
+                .leaf("Next Tab     Ctrl-T", move |siv| next_tab(siv, &s6))
+                .leaf("Close Tab    Ctrl-W", move |siv| close_tab(siv, &s10)));
+        let s7 = shared.clone();
+        siv.menubar()
+            .add_subtree("Run", menu::Tree::new()
+                .leaf("Parse C--    Ctrl-R", move |siv| do_parse(siv, &s7)));
+        let s8 = shared.clone();
+        let s9 = shared.clone();
+        siv.menubar()
+            .add_subtree("Help", menu::Tree::new()
+                .leaf("Help         F1", move |siv| help_dialog(siv))
+                .leaf("Command palette Ctrl-P", move |siv| palette_dialog(siv, &s9)));
+    }
+    siv.set_autohide_menu(false);
 
     // klávesy
+    // F10 otevře menubar (jako v Turbo Vision)
+    siv.add_global_callback(Event::Key(Key::F10), |siv| siv.select_menubar());
     let s = shared.clone();
     siv.add_global_callback(Event::CtrlChar('p'), move |siv| palette_dialog(siv, &s));
     let s = shared.clone();
