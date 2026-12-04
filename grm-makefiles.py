@@ -50,6 +50,7 @@ class ModuleInfo (object) :
        self.ccflags = [ ]
        self.programs = [ ]
        self.subdirs = [ ]         # adresare s vlastnim Makefile (make -C)
+       self.clean_subdirs = [ ]   # dalsi adresare, ktere se cisti (ne builduji)
        self.ext_progs = [ ]       # (program, adresar, cil) - preklad v jinem adresari
        self.variables = [ ]       # (jmeno, hodnota)
        self.rules = [ ]           # dalsi pravidla (text)
@@ -74,6 +75,9 @@ class ModuleInfo (object) :
 
    def subdir (self, name) :
        self.subdirs.append (name)
+
+   def clean_subdir (self, name) :
+       self.clean_subdirs.append (name)
 
    def ext_program (self, prog, directory, target) :
        self.ext_progs.append ((prog, directory, target))
@@ -327,7 +331,7 @@ def prepare_makefile (d) :
     if d.find_pycache :
        t = t + "\tfind $(top_srcdir) -name __pycache__ -type d -prune -exec rm -rf {} +\n"
     t = t + "\ttest -z \"$(CLEAN_FILES)\" || rm -f $(CLEAN_FILES)\n"
-    for s in d.subdirs :
+    for s in d.subdirs + d.clean_subdirs :
         t = t + "\t$(MAKE) -C " + s + " clean\n"
     t = t + "\n"
 
@@ -378,7 +382,22 @@ def source_modules (base_dir) :
 
    d.rule ("test", "", "$(MAKE) -C tests test", phony = True)
 
-   d.clean_dir ("$(top_srcdir)/_build")
+   # Samostatne projekty jazykovych backendu: cistit z korene, ale nebuildovat
+   # pri bezne volbe make (vyzaduji ruzne prekladace a GUI knihovny).
+   d.clean_subdir ("lang/cpp/utils")
+   d.clean_subdir ("lang/cpp/fltk-view")
+   d.clean_subdir ("lang/csharp/view")
+   d.clean_subdir ("lang/java/view")
+   d.clean_subdir ("lang/js/view")
+   d.clean_subdir ("lang/vala/view")
+   d.clean_subdir ("lang/rust/view")
+   d.clean_subdir ("lang/rust/cursive-view")
+   d.clean_subdir ("lang/pascal/p2c")
+   d.clean_subdir ("lang/pascal/oberon")
+   d.clean_subdir ("lang/pascal/ev3")
+   d.clean_subdir ("lang/pascal/view")
+
+   d.clean_dir ("$(top_srcdir)/_build", "$(top_srcdir)/lang/rust/build")
    d.clean_pycache_all ()   # __pycache__ ve vsech adresarich (code/, view/, ...)
 
    # -- grm: generator parseru (Python, nic se nepreklada) --
