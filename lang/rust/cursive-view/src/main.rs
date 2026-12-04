@@ -27,7 +27,7 @@ use cursive::views::{
 use cursive::{Cursive, CursiveExt};
 
 use model::{LeftTab, Shared, SharedRef};
-use theme::{build_theme, look, LOOK_ZED};
+use theme::{build_theme, look, LOOK_TVISION};
 
 // ---------------------------------------------------------------------------
 // příkazy palety
@@ -222,8 +222,8 @@ fn main() {
         match arg.as_str() {
             "--parse" => parse_now = true,
             "--no-default" => no_default = true,
-            // původní One Dark / Zed vzhled (výchozí je TVision)
-            "--zed" => theme::set_look(LOOK_ZED),
+            // TVision vzhled (výchozí je One Dark / Zed)
+            "--tv" => theme::set_look(LOOK_TVISION),
             _ => {
                 shared.borrow_mut().open_path(&arg);
                 opened = true;
@@ -324,6 +324,16 @@ fn main() {
     siv.add_global_callback(Event::CtrlChar('q'), move |siv| siv.quit());
     let s = shared.clone();
     siv.add_global_callback(Event::Key(Key::F1), move |siv| help_dialog(siv));
+
+    // Ctrl-1 / Ctrl-2: Classes / AST v levém panelu (nezáleží na fokusu)
+    let s = shared.clone();
+    siv.add_global_callback(Event::CtrlChar('1'), move |siv| {
+        show_left(siv, &s, LeftTab::Classes)
+    });
+    let s = shared.clone();
+    siv.add_global_callback(Event::CtrlChar('2'), move |siv| {
+        show_left(siv, &s, LeftTab::Ast)
+    });
 
     // Tab přepíná fokus uvnitř views (editor → tree → props → editor)
 

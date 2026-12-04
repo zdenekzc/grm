@@ -138,9 +138,27 @@ impl View for EditorView {
                     p.print((GUTTER + px, row), &text);
                 });
             }
-        }
 
-        // stavová lišta editoru: pozice kurzoru
+            // blokový kurzor: znak pod kurzorem invertovaně (cursive
+            // sam o terminálový kurzor nestará, TextArea taky kreslí
+            // vlastní blok)
+            if is_cursor_line && body_w > 0 {
+                let col = t.cursor_col.saturating_sub(t.hscroll);
+                if col < body_w {
+                    let cell = t.lines[line_inx]
+                        .get(t.cursor_col)
+                        .copied()
+                        .unwrap_or(' ');
+                    let cell = cell.to_string();
+                    printer.with_color(
+                        cursive::theme::ColorStyle::new(look().bg, look().accent),
+                        |p| {
+                            p.print((GUTTER + col, row), &cell);
+                        },
+                    );
+                }
+            }
+        }
         let status = format!(
             "Ln {}, Col {}{}{}",
             t.cursor_line + 1,

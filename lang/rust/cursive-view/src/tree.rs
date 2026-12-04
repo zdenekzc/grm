@@ -10,7 +10,9 @@
 #![allow(warnings)]
 
 use cursive::direction::Direction;
-use cursive::event::{Event, EventResult, Key};
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use cursive::event::{Event, EventResult, Key, MouseButton, MouseEvent};
 use cursive::vec::Vec2;
 use cursive::view::{CannotFocus, View};
 use cursive::{Printer, Rect};
@@ -20,11 +22,13 @@ use crate::theme::{frame_style, look, on_panel, sel_style, title_style};
 
 pub struct TreeView {
     shared: SharedRef,
+    /// první řádek okna z posledního vykreslení (pro klik myší)
+    first: AtomicUsize,
 }
 
 impl TreeView {
     pub fn new(shared: SharedRef) -> TreeView {
-        TreeView { shared }
+        TreeView { shared, first: AtomicUsize::new(0) }
     }
 }
 
@@ -90,6 +94,7 @@ impl View for TreeView {
         // jednoduché okno kolem výběru
         let sel = tree.selected.min(rows.len() - 1);
         let first = sel.saturating_sub(ih / 2);
+        self.first.store(first, Ordering::Relaxed);
 
         for (row, inx) in (first..rows.len()).take(ih).enumerate() {
             let r = &rows[inx];
@@ -202,13 +207,34 @@ impl View for TreeView {
             Event::Key(Key::Enter) => {
                 shared.tree_jump();
             }
-            Event::Char('1') => {
-                shared.left = LeftTab::Classes;
-                shared.update_props(TreeKind::Classes);
+            Event::Mouse {
+                event: MouseEvent::Press(MouseButton::Left),
+                position,
+                offset,
+            } => {
+                // klik: vyber položku (=> Properties) — řádek 0 je rám
+                let y = position.y.saturating_sub(offset.y);
+                if y >= 1 {
+                    let inx = self.first.load(Ordering::Relaxed) + y - 1;
+                    if inx < n {
+                        shared.tree_select(inx);
+                        refresh_props = true;
+                    }
+                }
             }
-            Event::Char('2') => {
-                shared.left = LeftTab::Ast;
-                shared.update_props(TreeKind::Ast);
+            Event::Mouse {
+                event: MouseEvent::WheelUp,
+                ..
+            } => {
+                shared.tree_page_up(3);
+                refresh_props = true;
+            }
+            Event::Mouse {
+                event: MouseEvent::WheelDown,
+                ..
+            } => {
+                shared.tree_page_down(3);
+                refresh_props = true;
             }
             Event::Key(Key::Tab) => {
                 drop(shared);

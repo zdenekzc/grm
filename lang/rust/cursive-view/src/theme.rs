@@ -87,9 +87,9 @@ const fn zed_look() -> Look {
         status_bg: rgb(0x21252b),
         status_fg: rgb(0x98c379),
         status_key: rgb(0x98c379),
-        frame: rgb(0x21252b),
-        frame_focus: rgb(0x21252b),
-        title: rgb(0x61afef),
+        frame: rgb(0x3e4451),
+        frame_focus: rgb(0x61afef),
+        title: rgb(0xabb2bf),
         title_focus: rgb(0x61afef),
         shadow: rgb(0x181a1f),
         syn: [
@@ -146,7 +146,7 @@ const fn tvision_look() -> Look {
 }
 
 static LOOKS : [Look; 2] = [tvision_look(), zed_look()];
-static LOOK_INX : AtomicUsize = AtomicUsize::new(0);
+static LOOK_INX : AtomicUsize = AtomicUsize::new(LOOK_ZED);
 
 pub const LOOK_TVISION : usize = 0;
 pub const LOOK_ZED : usize = 1;

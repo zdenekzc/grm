@@ -8,7 +8,8 @@ Properties vpravo, stavový řádek dole.
 
 ## Vzhled
 
-Výchozí je **TVision** — klasická paleta Turbo Vision / Borland IDE
+Výchozí je **Zed** (One Dark, jako textový rust-view); nový vzhled
+**TVision** — klasická paleta Turbo Vision / Borland IDE
 (inspirace viz [článek o cursive](https://cafbit.com/post/cursive_writing_terminal_applications_in_rust/),
 sám článek se stylem nezabývá):
 
@@ -21,7 +22,9 @@ sám článek se stylem nezabývá):
 - menu nahoře (`File View Run Help`, otevře se **F10** nebo kliknutím),
 - stíny pod dialogy (`theme.shadow`).
 
-Původní One Dark / Zed paleta zůstává: `cursive-view --zed`.
+Přepnutí: `cursive-view --tv`. Pozn.: v terminálech, které posílají
+Ctrl+číslice starým kódováním, dorazí Ctrl-1 jako byte `Ctrl-Q` (quit) —
+TV look je tedy hlavně pro moderní terminály (kitty/CSI-u).
 
 Barvy jsou v `src/theme.rs` ve struktuře `Look` (dvě instance, přepíná
 `set_look ()`); views kreslí přes přístupové funkce (`on ()`,
@@ -54,6 +57,7 @@ zdroje).
 | klávesa | akce |
 | --- | --- |
 | `F10` | otevřít menubar (File / View / Run / Help) |
+| `Ctrl-1` / `Ctrl-2` | Classes / AST v levém panelu (nezáleží na fokusu) |
 | `Ctrl-P` | paleta příkazů (Open, Parse, Save, Go to Line, …) |
 | `Ctrl-O` | otevřít soubor (cesta vůči kořeni projektu) |
 | `Ctrl-R` | parsovat aktuální zdroj (AST + Parser output) |
@@ -61,9 +65,9 @@ zdroje).
 | `Ctrl-T` / `Ctrl-W` | další záložka / zavřít záložku |
 | `F1` | nápověda |
 | `Tab` | fokus editor → strom → properties → editor |
-| `1` / `2` | ve stromu přepne Classes / AST |
 | `↑ ↓`, `PgUp/PgDn`, `Home/End` | pohyb kurzoru / výběru |
 | `Enter` | ve stromu skok na `src_line` uzlu |
+| klik myší | ve stromu vybere položku (zobrazí Properties), kolečko posouvá |
 | `Space` | ve stromu rozbalit/sbalit |
 | `← →` | ve stromu sbalit (na rodiče) / rozbalit |
 | `Ctrl-Q` | konec |
@@ -79,7 +83,9 @@ zdroje).
   takže není potřeba nic synchronizovat přes callbacky.
 - Editor je vlastní `View` (`EditorView`), protože cursive nemá více-
   řádkový editor; kreslí runs stejné syntaxe jedním stylem přes
-  `Printer::with_color` a terminálový kurzor staví přes `important_area`.
+  `Printer::with_color`. Kurzor je **blokový** — znak pod kurzorem se
+  kreslí invertovaně (cursive 0.4 neovládá pohyb terminálového kurzoru,
+  stejně jako vlastní TextArea).
 
 ## Parser output
 

@@ -717,6 +717,13 @@ impl Shared {
         self.tree_ref().rows.len()
     }
 
+    pub fn tree_select(&mut self, inx: usize) {
+        let tree = self.tree_mut();
+        if inx < tree.rows.len() {
+            tree.selected = inx;
+        }
+    }
+
     pub fn tree_up(&mut self) {
         let tree = self.tree_mut();
         if tree.selected > 0 {
