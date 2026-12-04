@@ -1,1155 +1,668 @@
 package jview;
 
-import java.lang.reflect.*;
-import java.beans.*;
+import java.awt.BorderLayout;
+import java.awt.Cursor;
+import java.awt.Font;
+import java.awt.event.ActionEvent;
+import java.awt.event.InputEvent;
+import java.awt.event.KeyEvent;
+import java.awt.event.MouseAdapter;
+import java.awt.event.MouseEvent;
+import java.io.File;
+import java.io.IOException;
+import java.lang.reflect.Field;
+import java.net.URISyntaxException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.Collection;
+import java.util.Collections;
+import java.util.IdentityHashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import javax.swing.JComponent;
+import javax.swing.JFileChooser;
+import javax.swing.JFrame;
+import javax.swing.JLabel;
+import javax.swing.JMenu;
+import javax.swing.JMenuBar;
+import javax.swing.JMenuItem;
+import javax.swing.JOptionPane;
+import javax.swing.JScrollPane;
+import javax.swing.JSplitPane;
+import javax.swing.JTabbedPane;
+import javax.swing.JTable;
+import javax.swing.JTextArea;
+import javax.swing.JTree;
+import javax.swing.KeyStroke;
+import javax.swing.SwingUtilities;
+import javax.swing.table.DefaultTableModel;
+import javax.swing.tree.DefaultMutableTreeNode;
+import javax.swing.tree.DefaultTreeModel;
+import javax.swing.tree.TreePath;
 
-import java.io.*;
-import java.util.*;
+/* Swing IDE for the Java parser generated from cmm.g.
+ *
+ * The generated Java AST has public fields rather than subitems() and
+ * properties() hooks. Reflection supplies the same trees and property
+ * table as vala-view, fltk-view and csharp-view.
+ */
+public class MainWindow extends JFrame
+{
+   private static final long serialVersionUID = 1L;
 
-import java.net.*;
-import javax.tools.*; // Compilation
+   private static class SourceDocument
+   {
+      final File file;
+      final JTextArea editor;
+      final JScrollPane page;
 
-import java.awt.*;
-import java.awt.event.*;
-import java.awt.datatransfer.*;
-import java.awt.dnd.*;
+      SourceDocument (File file, JTextArea editor, JScrollPane page)
+      {
+         this.file = file;
+         this.editor = editor;
+         this.page = page;
+         this.page.setName (file.getName ());
+      }
+   }
 
-import javax.swing.*;
-import javax.swing.event.*;
-import javax.swing.tree.*;
-import javax.swing.table.*;
+   private static class NodeItem
+   {
+      final CmmBasic node;
+      final String label;
 
-// import org.netbeans.lib.awtextra.*;
+      NodeItem (String label, CmmBasic node)
+      {
+         this.node = node;
+         this.label = label;
+      }
 
-/*
-import javax.media.j3d.*;
-import javax.vecmath.*;
-import com.sun.j3d.utils.geometry.*;
-import com.sun.j3d.utils.universe.*;
-import com.sun.j3d.utils.behaviors.mouse.*;
-*/
+      public String toString () { return label; }
+   }
 
-import javax.swing.plaf.metal.MetalLookAndFeel;
+   private static class ChildEntry
+   {
+      final String name;
+      final CmmBasic node;
 
-// Windows: http://kmlinux.fjfi.cvut.cz/~culikzde/j3d/j3d-1_5_2-windows-amd64.zip
+      ChildEntry (String name, CmmBasic node)
+      {
+         this.name = name;
+         this.node = node;
+      }
+   }
 
-// Fedora: https://github.com/rpmsphere/x86_64/raw/master/j/java3d-1.5.2-15.x86_64.rpm
-// dnf install vecmath
-// Tools/Libraries ... Java 3D ... /usr/share/java ... vecmath.jar, java3d/j3dcore.jar, java3d/j3dutils.jar
-// Project / Libraries / Add Library
+   private static class ProductResult
+   {
+      String output = "";
+      String error = "";
+      boolean success = false;
+   }
 
-public class MainWindow extends JFrame {
+   private final Map<String, SourceDocument> openFiles =
+      new LinkedHashMap<String, SourceDocument> ();
+   private final JTabbedPane sourceTabs = new JTabbedPane ();
+   private final JTree classTree = new JTree (
+      new DefaultTreeModel (new DefaultMutableTreeNode ("Classes")));
+   private final JTree astTree = new JTree (
+      new DefaultTreeModel (new DefaultMutableTreeNode ("AST")));
+   private final DefaultTableModel propertyModel =
+      new DefaultTableModel (new String [] { "Property", "Value" }, 0)
+      {
+         private static final long serialVersionUID = 1L;
+         public boolean isCellEditable (int row, int column) { return false; }
+      };
+   private final JTable propertyTable = new JTable (propertyModel);
+   private final JTextArea outputEditor = newEditor (true);
+   private final JScrollPane outputPage = new JScrollPane (outputEditor);
+   private final JLabel statusLabel = new JLabel (" ");
+   private SourceDocument parsedDocument;
 
-    DefaultTreeModel model;
+   public MainWindow (String [] args)
+   {
+      super ("Java View (cmm)");
+      setDefaultCloseOperation (JFrame.EXIT_ON_CLOSE);
+      setSize (1280, 800);
+      setLocationRelativeTo (null);
 
-    DefaultMutableTreeNode root;
-    DefaultMutableTreeNode sceneBranch;
-    DefaultMutableTreeNode designBranch;
-    
-    public MainWindow() {
-        initComponents();
+      buildLayout (buildMenu ());
+      loadArguments (args);
+   }
 
-        // displayComponents();
-        addTools ();
-        addComponents ();
-        addColors ();
-        
-        root = new DefaultMutableTreeNode ("Tree");
-        sceneBranch = new DefaultMutableTreeNode ("3D Scene");
-        designBranch = new DefaultMutableTreeNode ("2D Designer");
-        root.add (sceneBranch);
-        root.add (designBranch);
-        model = new DefaultTreeModel (root);
-        tree.setModel (model);
-        tree.setTransferHandler (new TreeTransferHandler());
+   private JMenuBar buildMenu ()
+   {
+      JMenuBar menuBar = new JMenuBar ();
+      JMenu fileMenu = new JMenu ("File");
+      fileMenu.setMnemonic (KeyEvent.VK_F);
 
-        DesignerDropListener listener = new DesignerDropListener ();
-        DropTarget target = new DropTarget (designer, listener);
-        designer.setDropTarget (target);
+      fileMenu.add (menuItem ("Open .cc", KeyEvent.VK_O,
+         new Runnable () { public void run () { openFile (); } }));
+      fileMenu.add (menuItem ("Save", KeyEvent.VK_S,
+         new Runnable () { public void run () { saveFile (); } }));
+      fileMenu.addSeparator ();
+      fileMenu.add (menuItem ("Parse C--", KeyEvent.VK_P,
+         new Runnable () { public void run () { parseCurrent (); } }));
+      fileMenu.addSeparator ();
+      fileMenu.add (menuItem ("Quit", KeyEvent.VK_Q,
+         new Runnable () { public void run () { dispose (); } }));
+      menuBar.add (fileMenu);
+      return menuBar;
+   }
 
-        /*        
-        tree.setDragEnabled (true);
-        tree.setDropMode (DropMode.ON_OR_INSERT);
-        tree.setTransferHandler (new TreeTransferHandler());
-        tree.getSelectionModel().setSelectionMode (TreeSelectionModel.CONTIGUOUS_TREE_SELECTION);
-        expandTree (tree);
-        */
+   private JMenuItem menuItem (String text, int key, final Runnable action)
+   {
+      JMenuItem item = new JMenuItem (text);
+      item.setAccelerator (KeyStroke.getKeyStroke (key,
+         InputEvent.CTRL_DOWN_MASK));
+      item.addActionListener (e -> action.run ());
+      return item;
+   }
 
-        // compile ();
-        // setupScene ();
-    }
+   private void buildLayout (JMenuBar menuBar)
+   {
+      setJMenuBar (menuBar);
 
-    @SuppressWarnings("unchecked")
-    // <editor-fold defaultstate="collapsed" desc="Generated Code">//GEN-BEGIN:initComponents
-    private void initComponents()
-    {
-
-        jSplitPane1 = new javax.swing.JSplitPane();
-        jSplitPane2 = new javax.swing.JSplitPane();
-        jScrollPane2 = new javax.swing.JScrollPane();
-        propTable = new javax.swing.JTable();
-        centralTabs = new javax.swing.JTabbedPane();
-        scene = new javax.swing.JPanel();
-        designer = new javax.swing.JPanel();
-        jScrollPane3 = new javax.swing.JScrollPane();
-        editor = new javax.swing.JTextArea();
-        jScrollPane1 = new javax.swing.JScrollPane();
-        tree = new javax.swing.JTree();
-        toollBarTabs = new javax.swing.JTabbedPane();
-        shapeToolBar = new javax.swing.JToolBar();
-        componentToolBar = new javax.swing.JToolBar();
-        colorToolBar = new javax.swing.JToolBar();
-        mainMenu = new javax.swing.JMenuBar();
-        fileMenu = new javax.swing.JMenu();
-        quitMenu = new javax.swing.JMenuItem();
-        editMenu = new javax.swing.JMenu();
-        compileMenu = new javax.swing.JMenuItem();
-        viewMenu = new javax.swing.JMenu();
-        reflectionMenu = new javax.swing.JMenuItem();
-
-        setDefaultCloseOperation(javax.swing.WindowConstants.EXIT_ON_CLOSE);
-
-        jSplitPane1.setDividerLocation(200);
-
-        jSplitPane2.setDividerLocation(400);
-
-        propTable.setModel(new javax.swing.table.DefaultTableModel(
-            new Object [][]
-            {
-                {null, null, null, null},
-                {null, null, null, null},
-                {null, null, null, null},
-                {null, null, null, null}
-            },
-            new String []
-            {
-                "Title 1", "Title 2", "Title 3", "Title 4"
-            }
-        ));
-        jScrollPane2.setViewportView(propTable);
-
-        jSplitPane2.setRightComponent(jScrollPane2);
-
-        javax.swing.GroupLayout sceneLayout = new javax.swing.GroupLayout(scene);
-        scene.setLayout(sceneLayout);
-        sceneLayout.setHorizontalGroup(
-            sceneLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 394, Short.MAX_VALUE)
-        );
-        sceneLayout.setVerticalGroup(
-            sceneLayout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGap(0, 437, Short.MAX_VALUE)
-        );
-
-        /*
-        centralTabs.addTab("3D Scene", scene);
-
-        /designer.setLayout(new org.netbeans.lib.awtextra.AbsoluteLayout());
-        centralTabs.addTab("2D Designer", designer);
-        */
-
-        editor.setColumns(20);
-        editor.setRows(5);
-        editor.setText("package testcompile;\n\npublic class HelloWorld \n{\n     public void doStuff () \n     {\n          System.out.println (\"Hello from editor\");\n      }\n}\n\n  "); // NOI18N
-        jScrollPane3.setViewportView(editor);
-
-        centralTabs.addTab("Editor", jScrollPane3);
-
-        jSplitPane2.setLeftComponent(centralTabs);
-
-        jSplitPane1.setRightComponent(jSplitPane2);
-
-        tree.addTreeSelectionListener(new javax.swing.event.TreeSelectionListener()
-        {
-            public void valueChanged(javax.swing.event.TreeSelectionEvent evt)
-            {
-                treeValueChanged(evt);
-            }
-        });
-        jScrollPane1.setViewportView(tree);
-
-        jSplitPane1.setLeftComponent(jScrollPane1);
-
-        shapeToolBar.setRollover(true);
-        toollBarTabs.addTab("3D", shapeToolBar);
-
-        componentToolBar.setRollover(true);
-        toollBarTabs.addTab("2D", componentToolBar);
-
-        colorToolBar.setRollover(true);
-        toollBarTabs.addTab("Colors", colorToolBar);
-
-        fileMenu.setMnemonic('F');
-        fileMenu.setText("File");
-
-        quitMenu.setAccelerator(javax.swing.KeyStroke.getKeyStroke(java.awt.event.KeyEvent.VK_Q, java.awt.event.InputEvent.CTRL_DOWN_MASK));
-        quitMenu.setMnemonic('Q');
-        quitMenu.setText("Quit");
-        quitMenu.addActionListener(new java.awt.event.ActionListener()
-        {
-            public void actionPerformed(java.awt.event.ActionEvent evt)
-            {
-                quitClick(evt);
-            }
-        });
-        fileMenu.add(quitMenu);
-
-        mainMenu.add(fileMenu);
-
-        editMenu.setMnemonic('E');
-        editMenu.setText("Edit");
-
-        compileMenu.setMnemonic('C');
-        compileMenu.setText("Compile");
-        compileMenu.addActionListener(new java.awt.event.ActionListener()
-        {
-            public void actionPerformed(java.awt.event.ActionEvent evt)
-            {
-                compileClick(evt);
-            }
-        });
-        editMenu.add(compileMenu);
-
-        mainMenu.add(editMenu);
-
-        viewMenu.setMnemonic('V');
-        viewMenu.setText("View");
-
-        reflectionMenu.setMnemonic('R');
-        reflectionMenu.setText("Reflection");
-        reflectionMenu.addActionListener(new java.awt.event.ActionListener()
-        {
-            public void actionPerformed(java.awt.event.ActionEvent evt)
-            {
-                reflectionClick(evt);
-            }
-        });
-        viewMenu.add(reflectionMenu);
-
-        mainMenu.add(viewMenu);
-
-        setJMenuBar(mainMenu);
-
-        javax.swing.GroupLayout layout = new javax.swing.GroupLayout(getContentPane());
-        getContentPane().setLayout(layout);
-        layout.setHorizontalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addComponent(toollBarTabs, javax.swing.GroupLayout.Alignment.TRAILING)
-            .addComponent(jSplitPane1, javax.swing.GroupLayout.DEFAULT_SIZE, 940, Short.MAX_VALUE)
-        );
-        layout.setVerticalGroup(
-            layout.createParallelGroup(javax.swing.GroupLayout.Alignment.LEADING)
-            .addGroup(javax.swing.GroupLayout.Alignment.TRAILING, layout.createSequentialGroup()
-                .addComponent(toollBarTabs, javax.swing.GroupLayout.PREFERRED_SIZE, 54, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addPreferredGap(javax.swing.LayoutStyle.ComponentPlacement.RELATED, javax.swing.GroupLayout.DEFAULT_SIZE, Short.MAX_VALUE)
-                .addComponent(jSplitPane1, javax.swing.GroupLayout.PREFERRED_SIZE, 468, javax.swing.GroupLayout.PREFERRED_SIZE)
-                .addGap(25, 25, 25))
-        );
-
-        pack();
-    }// </editor-fold>//GEN-END:initComponents
-
-    /* Tooolbar */
-    
-    class LocalMouseMotion extends MouseMotionAdapter
-    {
-        public void mouseDragged (java.awt.event.MouseEvent evt)
-        {
-            JButton button = (JButton) evt.getSource ();
-            TransferHandler handle = button.getTransferHandler ();
-            handle.exportAsDrag (button, evt, TransferHandler.COPY);
-        }
-    }
-    
-    private void addTool (String name)
-    {
-        JButton btn = new JButton ();
-        btn.setText (name);
-        btn.setTransferHandler (new TransferHandler ("text"));
-        btn.addMouseMotionListener (new LocalMouseMotion ());
-        shapeToolBar.add (btn);
-    }
-    
-    private void addTools ()
-    {
-       addTool ("cube");
-       addTool ("cone");
-       addTool ("cyllinder");
-       addTool ("sphere");
-    }
-    
-    private void addComponent (String name)
-    {
-        JButton btn = new JButton ();
-        btn.setText (name);
-        btn.setTransferHandler (new TransferHandler ("text"));
-        btn.addMouseMotionListener (new LocalMouseMotion ());
-        componentToolBar.add (btn);
-    }
-    
-    private void addComponents ()
-    {
-       addComponent ("JButton");
-       addComponent ("JTree");
-       addComponent ("JTable");
-       addComponent ("JTextArea");
-    }
-    
-    private void addColor (Color c)
-    {
-        JButton btn = new JButton ();
-        btn.setText ("   ");
-        btn.setBackground (c);
-        btn.setTransferHandler (new TransferHandler ("background"));
-        
-        btn.addMouseMotionListener 
-        (new java.awt.event.MouseMotionAdapter () 
+      classTree.setRootVisible (false);
+      classTree.setShowsRootHandles (true);
+      astTree.setRootVisible (true);
+      for (JTree tree : new JTree [] { classTree, astTree }) {
+         tree.addTreeSelectionListener (e -> treeSelection (tree));
+         tree.addMouseListener (new MouseAdapter ()
          {
-            public void mouseDragged(java.awt.event.MouseEvent evt) 
+            public void mouseClicked (MouseEvent e)
             {
-                JButton button = (JButton) evt.getSource();
-                TransferHandler handle = button.getTransferHandler();
-                handle.exportAsDrag (button, evt, TransferHandler.COPY);
+               if (e.getClickCount () == 2)
+                  treeDoubleClick (tree, e);
+            }
+         });
+      }
+
+      JTabbedPane treeTabs = new JTabbedPane ();
+      treeTabs.addTab ("Classes", new JScrollPane (classTree));
+      treeTabs.addTab ("AST", new JScrollPane (astTree));
+
+      outputPage.setName ("Parser output");
+      sourceTabs.addTab ("Parser output", outputPage);
+
+      propertyTable.setAutoResizeMode (JTable.AUTO_RESIZE_LAST_COLUMN);
+      propertyTable.getColumnModel ().getColumn (0).setPreferredWidth (130);
+      propertyTable.getColumnModel ().getColumn (1).setPreferredWidth (170);
+
+      JSplitPane rightSplit = new JSplitPane (JSplitPane.HORIZONTAL_SPLIT,
+         sourceTabs, new JScrollPane (propertyTable));
+      rightSplit.setResizeWeight (1.0);
+      rightSplit.setContinuousLayout (true);
+      JSplitPane outerSplit = new JSplitPane (JSplitPane.HORIZONTAL_SPLIT,
+         treeTabs, rightSplit);
+      outerSplit.setResizeWeight (0.0);
+      outerSplit.setContinuousLayout (true);
+
+      add (outerSplit, BorderLayout.CENTER);
+      add (statusLabel, BorderLayout.SOUTH);
+
+      SwingUtilities.invokeLater (() -> {
+         outerSplit.setDividerLocation (160);
+         rightSplit.setDividerLocation (Math.max (200,
+            rightSplit.getWidth () - 300));
+      });
+
+      getRootPane ().getInputMap (JComponent.WHEN_IN_FOCUSED_WINDOW).put (
+         KeyStroke.getKeyStroke (KeyEvent.VK_F5, 0), "parse-cmm");
+      getRootPane ().getActionMap ().put ("parse-cmm",
+         new javax.swing.AbstractAction ()
+         {
+            private static final long serialVersionUID = 1L;
+            public void actionPerformed (ActionEvent e) { parseCurrent (); }
+         });
+   }
+
+   private static JTextArea newEditor (boolean readOnly)
+   {
+      JTextArea editor = new JTextArea ();
+      editor.setEditable (!readOnly);
+      editor.setFont (new Font (Font.MONOSPACED, Font.PLAIN, 14));
+      editor.setLineWrap (false);
+      editor.setTabSize (4);
+      return editor;
+   }
+
+   /* ---------------------------------------------------------------- */
+   /* Project files and source tabs                                     */
+
+   private static File projectRoot ()
+   {
+      try {
+         File codeDir = new File (MainWindow.class.getProtectionDomain ()
+            .getCodeSource ().getLocation ().toURI ()).getCanonicalFile ();
+         File viewDir = codeDir.getName ().equals (".build") ?
+            codeDir.getParentFile () : codeDir;
+         return viewDir.getParentFile ().getParentFile ().getParentFile ();
+      } catch (URISyntaxException | IOException e) {
+         return new File (System.getProperty ("user.dir"));
+      }
+   }
+
+   private File absoluteFile (String fileName)
+   {
+      File file = new File (fileName);
+      if (!file.isAbsolute ())
+         file = new File (projectRoot (), fileName);
+      return file.getAbsoluteFile ();
+   }
+
+   private void openFile ()
+   {
+      JFileChooser chooser = new JFileChooser (projectRoot ());
+      chooser.setDialogTitle ("Open a .cc file");
+      if (chooser.showOpenDialog (this) == JFileChooser.APPROVE_OPTION)
+         openPath (chooser.getSelectedFile ().getPath ());
+   }
+
+   private SourceDocument openPath (String fileName)
+   {
+      String key = absoluteFile (fileName).getPath ();
+      SourceDocument found = openFiles.get (key);
+      if (found != null) {
+         sourceTabs.setSelectedComponent (found.page);
+         return found;
+      }
+
+      try {
+         File file = new File (key);
+         String text = new String (Files.readAllBytes (file.toPath ()),
+            StandardCharsets.UTF_8);
+         JTextArea editor = newEditor (false);
+         editor.setText (text);
+         editor.setCaretPosition (0);
+         JScrollPane page = new JScrollPane (editor);
+         SourceDocument document = new SourceDocument (file, editor, page);
+         sourceTabs.addTab (file.getName (), page);
+         sourceTabs.setToolTipTextAt (sourceTabs.indexOfComponent (page), key);
+         sourceTabs.setSelectedComponent (page);
+         openFiles.put (key, document);
+         statusLabel.setText (key);
+         return document;
+      } catch (IOException e) {
+         showError ("Cannot open file", e);
+         return null;
+      }
+   }
+
+   private SourceDocument currentDocument ()
+   {
+      for (SourceDocument document : openFiles.values ())
+         if (sourceTabs.getSelectedComponent () == document.page)
+            return document;
+      return null;
+   }
+
+   private void saveFile ()
+   {
+      SourceDocument document = currentDocument ();
+      if (document == null)
+         return;
+      try {
+         Files.write (document.file.toPath (),
+            document.editor.getText ().getBytes (StandardCharsets.UTF_8));
+         statusLabel.setText ("Saved " + document.file.getPath ());
+      } catch (IOException e) {
+         showError ("Cannot save file", e);
+      }
+   }
+
+   private void loadArguments (String [] args)
+   {
+      boolean parse = false;
+      boolean noDefault = false;
+      boolean opened = false;
+      for (String arg : args) {
+         if (arg.equals ("--parse"))
+            parse = true;
+         else if (arg.equals ("--no-default"))
+            noDefault = true;
+         else
+            opened |= openPath (arg) != null;
+      }
+      if (!opened && !noDefault)
+         openPath ("tests/parsers/cmm_demo.cc");
+      if (parse)
+         parseCurrent ();
+   }
+
+   /* ---------------------------------------------------------------- */
+   /* Parser and product                                                */
+
+   public void parseCurrent ()
+   {
+      SourceDocument document = currentDocument ();
+      if (document == null) {
+         showOutput ("<no source open>");
+         return;
+      }
+
+      Cursor oldCursor = getCursor ();
+      setCursor (Cursor.getPredefinedCursor (Cursor.WAIT_CURSOR));
+      try {
+         parsedDocument = document;
+         classTree.setModel (new DefaultTreeModel (
+            new DefaultMutableTreeNode ("Classes")));
+         astTree.setModel (new DefaultTreeModel (
+            new DefaultMutableTreeNode ("AST")));
+         propertyModel.setRowCount (0);
+
+         CmmStatSect tree = null;
+         String parseError = "";
+         try {
+            Parser parser = new Parser ();
+            parser.openString (document.editor.getText ());
+            parser.nextToken ();
+            tree = parser.parse_declaration_list ();
+         } catch (Exception e) {
+            parseError = e.getMessage () == null ? e.toString () : e.getMessage ();
+         }
+
+         if (tree != null) {
+            DefaultMutableTreeNode root = new DefaultMutableTreeNode (
+               new NodeItem (tree.getClass ().getSimpleName (), tree));
+            addAstChildren (root, tree, 0, newAncestorSet ());
+            DefaultTreeModel astModel = new DefaultTreeModel (root);
+            astTree.setModel (astModel);
+            astTree.expandPath (new TreePath (root));
+
+            DefaultMutableTreeNode classRoot =
+               new DefaultMutableTreeNode ("Classes");
+            walkForClasses (tree, classRoot, 0, newAncestorSet ());
+            DefaultTreeModel classModel = new DefaultTreeModel (classRoot);
+            classTree.setModel (classModel);
+            expandAll (classTree);
+            astTree.setSelectionPath (new TreePath (root));
+            fillProperties (tree);
+         }
+
+         String localProduct = "";
+         if (tree != null) {
+            try {
+               Product product = new Product ();
+               product.send_declaration_list (tree);
+               localProduct = product.toString ();
+            } catch (Exception e) {
+               localProduct = "Java product error: " + e;
             }
          }
-        );
-        colorToolBar.add (btn);
-    }
-    
-    private void addColors ()
-    {
-       addColor (new Color (255, 0, 0));
-       addColor (new Color (0, 255, 0))    ;
-       addColor (new Color (0, 0, 255))    ;
-       addColor (new Color (255, 255, 0))    ;
-    }
-    
-    /* Tree */
-    
-    class TreeTransferHandler extends TransferHandler
-    {
-        public boolean canImport (TransferHandler.TransferSupport support) 
-        {
-            boolean  result = false;
-            System.out.println ("canImport (1)");
-            if (support.isDrop()) 
-            {
-                JTree.DropLocation dropLocation = (JTree.DropLocation) support.getDropLocation();
-                TreePath path = dropLocation.getPath();
-                if (path != null)
-                {
-                    DataFlavor [] flavors = support.getDataFlavors ();
-                    if (flavors.length == 1)
-                    {
-                        DataFlavor flavor = flavors[0];
-                        Class cls = flavor.getRepresentationClass ();
-                        System.out.println ("canImport (2) " + cls);
-                        if (cls == String.class)
-                        {
-                           System.out.println ("canImport (3)");
-                           result = true;
-                        }
-                        if (cls == Color.class)
-                        {
-                           System.out.println ("canImport (4)");
-                           result = true;
-                        }
-                    }
-                }
-            }
-            return result;
-        }
 
-        public boolean importData (TransferHandler.TransferSupport support) 
-        {
-            boolean  result = false;
-            if (canImport (support))
-            {
-                JTree.DropLocation dropLocation = (JTree.DropLocation) support.getDropLocation();
-                TreePath path = dropLocation.getPath();
- 
-                DataFlavor flavor = support.getDataFlavors () [0];
-                Class cls = flavor.getRepresentationClass ();
-               
-                Transferable transfer = support.getTransferable();
-                Object data = null;
-                
-                try
-                {
-                   data = transfer.getTransferData (flavor);
-                }
-                catch (UnsupportedFlavorException ex) { System.out.println (ex); }
-                catch (IOException ex) {  System.out.println (ex); }
+         /* product.py supplies real compiler predicates; the generated
+          * Java parser alone has predicate stubs for complex examples. */
+         ProductResult external = runPythonProduct (document.file);
+         String output = external.success && external.output.length () > 0 ?
+            external.output : localProduct;
+         if (!external.success && external.error.length () > 0) {
+            if (output.length () > 0)
+               output = external.error + System.lineSeparator () + output;
+            else
+               output = external.error;
+         }
+         if (output.length () == 0)
+            output = "<no parser output>";
+         if (parseError.length () > 0)
+            output = "Java parser: " + parseError + System.lineSeparator () +
+                     "---" + System.lineSeparator () + output;
 
-                if (data != null)
-                {
-                    if (cls == String.class)
-                    {
-                        String transferData = data.toString ();
+         showOutput (output);
+         statusLabel.setText (tree != null ? "Parsed " + document.file :
+                                            "Parse error: " + parseError);
+      } finally {
+         setCursor (oldCursor);
+      }
+   }
 
-                        int childIndex = dropLocation.getChildIndex();
-                        if (childIndex == -1) 
-                           childIndex = model.getChildCount (path.getLastPathComponent());
+   private ProductResult runPythonProduct (File source)
+   {
+      ProductResult result = new ProductResult ();
+      try {
+         File script = new File (projectRoot (), "lang/vala/view/product.py");
+         Process process = new ProcessBuilder ("python3",
+            script.getPath (), source.getPath ())
+            .directory (projectRoot ())
+            .redirectErrorStream (true).start ();
+         result.output = new String (process.getInputStream ().readAllBytes (),
+            StandardCharsets.UTF_8);
+         int status = process.waitFor ();
+         result.success = status == 0;
+         if (!result.success)
+            result.error = result.output;
+      } catch (IOException | InterruptedException e) {
+         if (e instanceof InterruptedException)
+            Thread.currentThread ().interrupt ();
+         result.error = "Cannot run product.py: " + e;
+      }
+      return result;
+   }
 
-                        DefaultMutableTreeNode newNode = new DefaultMutableTreeNode (transferData);
-                        DefaultMutableTreeNode parentNode = (DefaultMutableTreeNode) path.getLastPathComponent ();
-                        model.insertNodeInto (newNode, parentNode, childIndex);   
+   private void showOutput (String text)
+   {
+      outputEditor.setText (text);
+      outputEditor.setCaretPosition (0);
+      sourceTabs.setSelectedComponent (outputPage);
+   }
 
-                        TreePath newPath = path.pathByAddingChild (newNode);
-                        tree.makeVisible(newPath);
-                        tree.scrollRectToVisible (tree.getPathBounds (newPath));
+   private void showError (String title, Exception e)
+   {
+      JOptionPane.showMessageDialog (this, e.getMessage (), title,
+         JOptionPane.ERROR_MESSAGE);
+   }
 
-                        result = true;
-                    }
+   /* ---------------------------------------------------------------- */
+   /* Generic AST reflection                                            */
 
-                    if (cls == Color.class)
-                    {
-                        Color color = (Color) data;
-                        DefaultMutableTreeNode node = (DefaultMutableTreeNode) path.getLastPathComponent();
-                        Object obj = node.getUserObject ();
-                        if (obj instanceof Component)
-                        {
-                           Component comp = (Component) obj;
-                           comp.setBackground (color);
-                        }
-                        else
-                        {
-                           node.setUserObject ("" + color);
-                        }
-                        result = true;
-                    }
-                }
-            }
-            return result;
-        }
-        // https://www.infoworld.com/article/2071334/adding-drop-support-to-jtree.html
-    }
-    
-    /* Designer */
+   private static List<Field> nodeFields (CmmBasic node)
+   {
+      List<Field> result = new ArrayList<Field> ();
+      for (Class<?> type = node.getClass (); type != Object.class;
+           type = type.getSuperclass ()) {
+         for (Field field : type.getDeclaredFields ())
+            if (java.lang.reflect.Modifier.isPublic (field.getModifiers ()))
+               result.add (field);
+      }
+      return result;
+   }
 
-    class DesignerDropListener implements DropTargetListener 
-    {
-        public void drop (DropTargetDropEvent evt)
-        {
-            // System.out.println ("drop");
-            Transferable transfer = evt.getTransferable();
-            DataFlavor [] flavors = transfer.getTransferDataFlavors ();
-            
-            /*
-            for (DataFlavor f : flavors)
-            {
-               System.out.println ("flavor " + f);
-               System.out.println ("class " + f.getRepresentationClass ());
-            }
-            */
-            
-            if (flavors.length == 1)
-            {
-                DataFlavor flavor = flavors[0];
-                Class cls = flavor.getRepresentationClass ();
-                Object data = null;
-                try
-                {
-                    data = transfer.getTransferData (flavor);
-                } 
-                catch (UnsupportedFlavorException ex) { System.out.println (ex); }
-                catch (IOException ex) { System.out.println (ex); }
-                    
-                if (data != null)
-                {
-                    Point point = evt.getLocation ();
-                    if (cls == String.class)
-                    {
-                        // addDesignerObject (point, data.toString ());
-                    }
-                    if (cls == Color.class)
-                    {
-                        Color color = (Color) data;
-                        Component comp = designer.getComponentAt (point);
-                        comp.setBackground (color);
-                    }
-                }
-            } 
-        };
-
-        public void dragEnter(DropTargetDragEvent dtde) { }
-        public void dragOver(DropTargetDragEvent dtde) { }
-        public void dropActionChanged(DropTargetDragEvent dtde) { }
-        public void dragExit(DropTargetEvent dte) { }
-    };
-    
-    /*
-    private void addDesignerObject (Point point, String toolName)
-    {
-        Object obj = null;
-        try 
-        {
-            toolName = "javax.swing." + toolName;
-            Class cls = Class.forName (toolName);
-            obj = cls.newInstance();
-            // System.out.println ("new object " + obj);
-        } 
-        catch (ClassNotFoundException ex) { System.out.println (ex); } 
-        catch (InstantiationException ex) { System.out.println (ex); }
-        catch (IllegalAccessException ex) { System.out.println (ex); }
-        
-        if (obj instanceof Component)
-        {
-            Component comp = (Component) obj;
-            designer.add (comp, new AbsoluteConstraints (point.x, point.y, 100, 100));
-            
-            if (comp instanceof JButton)
-            {
-               ((JButton)comp).setText ("text");
-               System.out.println ("text");
-            }
-            if (comp instanceof JTree)
-            {
-               ((JTree)comp).setMinimumSize(new Dimension (100, 100));
-               System.out.println ("tree");
-            }
-            
-            comp.setVisible(true);
-            // System.out.println ("add " + comp);
-            designer.setVisible (false);
-            designer.setVisible (true);
-        }
-    }
-    */
-    
-    
-    /* Compilation */
-    
-    /*https://stackoverflow.com/questions/21544446/how-do-you-dynamically-compile-and-load-external-java-classes */
-    
-    private void compile ()
-    {
-        /*
-        StringBuilder sb = new StringBuilder (64);
-        sb.append ("package testcompile;\n");
-        sb.append ("public class HelloWorld {\n");
-        sb.append ("    public void doStuff() {\n");
-        sb.append ("        System.out.println(\"Hello world\");\n");
-        sb.append ("    }\n");
-        sb.append ("}\n");
-        */
-
-        String source = editor.getText ();
-        File helloWorldJava = new File ("testcompile/HelloWorld.java");
-        if (helloWorldJava.getParentFile ().exists () || helloWorldJava.getParentFile ().mkdirs ())
-        {
-
-            try
-            {
-                Writer writer = null;
-                try
-                {
-                    writer = new FileWriter (helloWorldJava);
-                    // writer.write (sb.toString ());
-                    writer.write (source);
-                    writer.flush ();
-                } 
-                finally
-                {
-                    try
-                    {
-                       writer.close ();
-                    } 
-                    catch (Exception e) 
-                    {
-                    }
-                }
-
-                DiagnosticCollector<JavaFileObject> diagnostics = new DiagnosticCollector<JavaFileObject> ();
-                JavaCompiler compiler = ToolProvider.getSystemJavaCompiler ();
-                StandardJavaFileManager fileManager = compiler.getStandardFileManager (diagnostics, null, null);
-
-                // This sets up the class path that the compiler will use.
-                // I've added the .jar file that contains the DoStuff interface within in it...
-                ArrayList<String> optionList = new ArrayList<String> ();
-                // optionList.add("-classpath");
-                // optionList.add(System.getProperty("java.class.path") + File.pathSeparator + "dist/InlineCompiler.jar");
-
-                Iterable<? extends JavaFileObject> compilationUnit =
-                        fileManager.getJavaFileObjectsFromFiles (Arrays.asList (helloWorldJava));
-
-                JavaCompiler.CompilationTask task = compiler.getTask (
-                        null,
-                        fileManager,
-                        diagnostics,
-                        optionList,
-                        null,
-                        compilationUnit);
-                /**
-                 * *******************************************************************************************
-                 * Compilation Requirements *
-                 */
-                if (task.call ())
-                {
-                    // Create a new custom class loader, pointing to the directory that contains the compiled
-                    // classes, this should point to the top of the package structure!
-                    URLClassLoader classLoader = new URLClassLoader (new URL[]
-                    {
-                        new File ("./").toURI ().toURL ()
-                    });
-                    // Load the class from the classloader by name....
-                    Class loadedClass = classLoader.loadClass ("testcompile.HelloWorld");
-
-                    Object obj = loadedClass.newInstance ();
-                    try
-                    {
-                        Method m = loadedClass.getMethod ("doStuff");
-                        m.invoke (obj);
-                    } 
-                    catch (NoSuchMethodException ex) { }
-                    catch (SecurityException ex) { } 
-                    catch (IllegalArgumentException ex) { } 
-                    catch (InvocationTargetException ex) { }
-                }
-                else
-                {
-                    for (Diagnostic<? extends JavaFileObject> diagnostic : diagnostics.getDiagnostics ())
-                    {
-                        System.out.format ("Error on line %d in %s%n",
-                                diagnostic.getLineNumber (),
-                                diagnostic.getSource ().toUri ());
-                    }
-                }
-                fileManager.close ();
-            } catch (IOException | ClassNotFoundException | InstantiationException | IllegalAccessException exp)
-            {
-                exp.printStackTrace ();
-            }
-        }
-    }
-    
-    /* Reflection */
-    
-    private void addComponents (DefaultMutableTreeNode target, Container container)
-    {
-        for (Component c : container.getComponents())
-        {
-           DefaultMutableTreeNode node = new DefaultMutableTreeNode (c);
-           if (c instanceof Container)
-              addComponents (node, (Container) c);
-           target.add (node);
-        }
-    }
-    
-    private void displayReflection ()
-    {
-        DefaultMutableTreeNode branch = new DefaultMutableTreeNode ("Reflection");
-        addComponents (branch, this);
-        root.add (branch);
-        model.nodesWereInserted (root, new int [] { root.getIndex (branch) });
-    }
-    
-    /* Java 3D */
-    
-    // http://www.java2s.com/Code/Java/3D/Catalog3D.htm
-    // http://www.java2s.com/Code/Java/3D/BasicConstruct.htm
-    // http://www.java2s.com/Code/Java/3D/TransformExplorer.htm
-    
-    /*
-    private SimpleUniverse simpleU;
-    private BranchGroup rootBranchGroup;
-
-    protected void initial_setup ()
-    {
-        scene.setLayout (new BorderLayout ());
-        GraphicsConfiguration config = SimpleUniverse.getPreferredConfiguration ();
-        Canvas3D canvas3D = new Canvas3D (config);
-        scene.add ("Center", canvas3D);
-        simpleU = new SimpleUniverse (canvas3D);
-        rootBranchGroup = new BranchGroup ();
-    }
-
-    public void addDirectionalLight (Vector3f direction, Color3f color)
-    {
-        BoundingSphere bounds = new BoundingSphere ();
-        bounds.setRadius (1000d);
-
-        DirectionalLight lightD = new DirectionalLight (color, direction);
-        lightD.setInfluencingBounds (bounds);
-
-        rootBranchGroup.addChild (lightD);
-    }
-
-    public void addBox (float x, float y, float z, Color3f diffuse, Color3f spec)
-    {
-        
-        Material mat = new Material ();
-        mat.setDiffuseColor (diffuse);
-        mat.setSpecularColor (spec);
-        mat.setShininess (5.0f);
-
-        Appearance app = new Appearance ();
-        app.setMaterial (mat);
-        
-        Box box = new Box (x, y, z, app);
-
-        TransformGroup tg = new TransformGroup ();
-        tg.addChild (box);
-
-        rootBranchGroup.addChild (tg);
-
-        tg.setCapability (TransformGroup.ALLOW_TRANSFORM_WRITE);
-        tg.setCapability (TransformGroup.ALLOW_TRANSFORM_READ);
-
-        MouseRotate myMouseRotate = new MouseRotate ();
-        myMouseRotate.setTransformGroup (tg);
-        myMouseRotate.setSchedulingBounds (new BoundingSphere ());
-        rootBranchGroup.addChild (myMouseRotate);
-
-        MouseTranslate myMouseTranslate = new MouseTranslate ();
-        myMouseTranslate.setTransformGroup (tg);
-        myMouseTranslate.setSchedulingBounds (new BoundingSphere ());
-        rootBranchGroup.addChild (myMouseTranslate);
-
-        MouseZoom myMouseZoom = new MouseZoom ();
-        myMouseZoom.setTransformGroup (tg);
-        myMouseZoom.setSchedulingBounds (new BoundingSphere ());
-        rootBranchGroup.addChild (myMouseZoom);
-    }
-
-    public void finalise_setup ()
-    {
-        // Then add the branch group into the Universe
-        simpleU.addBranchGraph (rootBranchGroup);
-
-        // And set up the camera position
-        simpleU.getViewingPlatform ().setNominalViewingTransform ();
-    }
-
-    public void setupScene ()
-    {
-        initial_setup ();
-        addBox (0.4f, 0.5f, 0.6f, new Color3f (1, 0, 0), new Color3f (1, 0, 0));
-        addDirectionalLight (new Vector3f (0f, 0f, -1), new Color3f (1f, 1f, 0f));
-        finalise_setup ();
-    }
-    
-    */
-
-    /* Property Table */
-    
-    Object propObject;
-    
-    DefaultTreeCellRenderer treeRenderer = new DefaultTreeCellRenderer ();
-
-    private class LocalTableModel extends DefaultTableModel
-    {
-            /*
-            public Class getColumnClass (int column)
-            {
-                if (column == 0)
-                    return Icon.class;
-                else
-                    return String.class;
-            }
-            */
-        
-        Object obj;
-        Vector <Object> data = new Vector <Object> ();
-    }
-    
-    private class LocalRenderer extends DefaultTableCellRenderer
-    {
-        @Override
-        public Component getTableCellRendererComponent (JTable table, Object value,
-                                                        boolean isSelected, boolean hasFocus,
-                                                        int row, int column) 
-        {
-            
-              Component comp = super.getTableCellRendererComponent (table, value, isSelected, hasFocus, row, column);
-              Component result = comp;
-              
-              if (column == 0)
-              {
-                  if (comp instanceof JLabel)
-                  {
-                     JLabel label = (JLabel) comp;
-                     if (row == 0)
-                        label.setIcon (treeRenderer.getOpenIcon ());
-                     else if (row == 1)
-                        label.setIcon (treeRenderer.getLeafIcon ());
-                     else if (row == 2)
-                        label.setIcon (treeRenderer.getClosedIcon ());
-                     else if (row == 3)
-                        label.setIcon (treeRenderer.getDefaultOpenIcon ());
-                     else if (row == 4)
-                        label.setIcon (treeRenderer.getDefaultLeafIcon ());
-                     else if (row == 5)
-                        label.setIcon (treeRenderer.getDefaultClosedIcon ());
-                     else if (row == 6 || row == 7)
-                     {
-                         try {
-                             label.setIcon (treeRenderer.getDefaultClosedIcon ());
-                             LookAndFeel save = UIManager.getLookAndFeel();
-                             LookAndFeel laf = new MetalLookAndFeel();
-                             UIManager.setLookAndFeel(laf);
-                             final String COLLAPSED_ICON = "Tree.collapsedIcon";
-                             final String EXPANDED_ICON = "Tree.expandedIcon";
-                             Icon collapsed = (Icon) UIManager.get(COLLAPSED_ICON);
-                             Icon expanded = (Icon) UIManager.get(EXPANDED_ICON);
-                             UIManager.setLookAndFeel(save);
-                             if (row == 6)
-                                 label.setIcon (expanded);
-                             else
-                                 label.setIcon (collapsed);
-                         } 
-                         catch (UnsupportedLookAndFeelException ex) { }
-                     }
+   private static List<ChildEntry> childNodes (CmmBasic node)
+   {
+      List<ChildEntry> result = new ArrayList<ChildEntry> ();
+      try {
+         for (Field field : nodeFields (node)) {
+            Object value = field.get (node);
+            if (value instanceof CmmBasic) {
+               result.add (new ChildEntry (field.getName (), (CmmBasic) value));
+            } else if (value instanceof Iterable<?>) {
+               int index = 0;
+               for (Object item : (Iterable<?>) value) {
+                  if (item instanceof CmmBasic) {
+                     result.add (new ChildEntry (field.getName () + "[" + index +
+                        "]", (CmmBasic) item));
                   }
-              }
-              if (column == 1)
-              {
-                  LocalTableModel model = (LocalTableModel) table.getModel ();
-
-                  javax.swing.Box box = javax.swing.Box.createHorizontalBox ();
-                  box.add (comp);
-
-                  JButton button = new JButton ();
-                  button.setText ("...");
-                  box.add (button);
-                  
-                  result = box;
-              }
-              
-              /*
-              if (comp instanceof JLabel)
-              {
-                 JLabel label = (JLabel) comp;
-                 if (value instanceof String)
-                    label.setIcon (treeRenderer.getLeafIcon());
-                 else 
-                    label.setIcon (treeRenderer.getOpenIcon());
-              }
-              */
-              // return comp;
-              return result;
-          }
-     }
-   
-    private void displayProperties (Object obj)
-    {
-        propTable.setDefaultRenderer (Object.class, new LocalRenderer ());
-   
-        try 
-        {
-            LocalTableModel model = new LocalTableModel ();
-            model.addColumn ("name");
-            model.addColumn ("value");
-        
-            model.obj = obj; // remember, needed in propTableChanged
-            Class cls = obj.getClass ();
-            BeanInfo info = Introspector.getBeanInfo (cls);
-            PropertyDescriptor [] properties = info.getPropertyDescriptors ();
-            for (PropertyDescriptor p : properties)
-            {
-                String name = p.getName ();
-                Object value = null;
-                try 
-                {
-                    
-                    Method read = p.getReadMethod();
-                    if (read != null)
-                       value = read.invoke (obj);
-                } 
-                catch (IllegalAccessException ex) { } 
-                catch (IllegalArgumentException ex) { } 
-                catch (InvocationTargetException ex) { }
-                Object [] line = {name, value};
-                model.addRow (line);
-                model.data.add (value);
+                  index++;
+               }
             }
-            propTable.setModel (model);
-            model.addTableModelListener (new LocalTableModelListener ());
-        } 
-        catch (IntrospectionException ex) 
-        {
-        }
-    }    
-    
-    class LocalTableModelListener implements TableModelListener    
-    {
-        @Override
-        public void tableChanged (TableModelEvent evt) 
-        {
-            propTableChanged (evt);
-        }
-    }
-   
-    private void propTableChanged (TableModelEvent evt)
-    {
-        int line = evt.getFirstRow ();
-        int col = evt.getColumn ();
-        
-        if (col == 1)
-        {
-            LocalTableModel model = (LocalTableModel) evt.getSource();
-            String name = (String) model.getValueAt (line, 0);
-            String value = (String) model.getValueAt (line, 1);
+         }
+      } catch (IllegalAccessException e) {
+         throw new IllegalStateException (e);
+      }
+      return result;
+   }
 
-            Object obj = model.obj;
-            Class cls = obj.getClass ();
-            BeanInfo info;
-            try 
-            {
-                info = Introspector.getBeanInfo (cls);
-                for (PropertyDescriptor prop : info.getPropertyDescriptors ())
-                if (prop.getName() == name)
-                {
-                    Method write = prop.getWriteMethod();
-                    if (write != null)
-                        try 
-                        {
-                            write.invoke (obj, new Object [] { value });
-                        } 
-                        catch (IllegalAccessException ex) { } 
-                        catch (IllegalArgumentException ex) { }
-                        catch (InvocationTargetException ex) { }
-                }
-            } 
-            catch (IntrospectionException ex) {  }
-        }
-    }
-   
-    /* Tree selection */
-    
-    private void treeValueChanged(javax.swing.event.TreeSelectionEvent evt) {//GEN-FIRST:event_treeValueChanged
-       DefaultMutableTreeNode node = (DefaultMutableTreeNode) tree.getLastSelectedPathComponent();
-       if (node != null)
-       {
-          displayProperties (node.getUserObject());
-       }
-    }//GEN-LAST:event_treeValueChanged
+   private static Set<CmmBasic> newAncestorSet ()
+   {
+      return Collections.newSetFromMap (
+         new IdentityHashMap<CmmBasic, Boolean> ());
+   }
 
-    /* Menu */
-    
-    private void reflectionClick(java.awt.event.ActionEvent evt) {//GEN-FIRST:event_reflectionClick
-        displayReflection ();
-    }//GEN-LAST:event_reflectionClick
+   private static void addAstChildren (DefaultMutableTreeNode parent,
+      CmmBasic node, int depth, Set<CmmBasic> ancestors)
+   {
+      if (depth > 30 || ancestors.contains (node))
+         return;
+      ancestors.add (node);
+      for (ChildEntry entry : childNodes (node)) {
+         DefaultMutableTreeNode child = new DefaultMutableTreeNode (
+            new NodeItem (entry.name + ": " +
+               entry.node.getClass ().getSimpleName (), entry.node));
+         parent.add (child);
+         addAstChildren (child, entry.node, depth + 1, ancestors);
+      }
+      ancestors.remove (node);
+   }
 
-    private void compileClick(java.awt.event.ActionEvent evt)//GEN-FIRST:event_compileClick
-    {//GEN-HEADEREND:event_compileClick
-        compile ();
-    }//GEN-LAST:event_compileClick
+   /* ---------------------------------------------------------------- */
+   /* Classes tree                                                      */
 
-    private void quitClick(java.awt.event.ActionEvent evt)//GEN-FIRST:event_quitClick
-    {//GEN-HEADEREND:event_quitClick
-        // dispose ();
-        System.exit (0);
-    }//GEN-LAST:event_quitClick
+   private static void walkForClasses (CmmBasic node,
+      DefaultMutableTreeNode parent, int depth, Set<CmmBasic> ancestors)
+   {
+      if (depth > 30 || ancestors.contains (node))
+         return;
+      ancestors.add (node);
 
-    public static void main(String args[]) {
+      if (node instanceof CmmClassDecl) {
+         CmmClassDecl cls = (CmmClassDecl) node;
+         String name = cls.simp_name == null ? "?" : cls.simp_name.id;
+         DefaultMutableTreeNode classNode = new DefaultMutableTreeNode (
+            new NodeItem ("class " + name, cls));
+         parent.add (classNode);
+         if (cls.members != null)
+            for (CmmStat stat : cls.members.items)
+               addClassItem (classNode, stat, depth + 1, ancestors);
+         ancestors.remove (node);
+         return;
+      }
 
-        /*        
-        int [][][][]a = new int [3][2][][];
-        System.out.println (a.length);
-        System.out.println (a[0].length);
-        System.out.println (a[0] == null ? "null" : "array");
-        System.out.println (a[0][0] == null ? "null" : "array");
-        
-        int [] [] c = new int [3] [ ];
-        c[0] = new int [] { };         // c[0] má nula prvků
-        c[1] = new int [] { 10 };      // c[1] má jeden prvek
-        c[2] = new int [] { 100, 200 };
-        */
+      for (ChildEntry entry : childNodes (node))
+         walkForClasses (entry.node, parent, depth + 1, ancestors);
+      ancestors.remove (node);
+   }
 
-        /* Set the Nimbus look and feel */
-        //<editor-fold defaultstate="collapsed" desc=" Look and feel setting code (optional) ">
-        /* If Nimbus (introduced in Java SE 6) is not available, stay with the default look and feel.
-         * For details see http://download.oracle.com/javase/tutorial/uiswing/lookandfeel/plaf.html 
-         */
-        if (false)
-        {
-            try {
-                for (javax.swing.UIManager.LookAndFeelInfo info : javax.swing.UIManager.getInstalledLookAndFeels()) {
-                    if ("Nimbus".equals(info.getName())) {
-                        javax.swing.UIManager.setLookAndFeel(info.getClassName());
-                        break;
-                    }
-                }
-            } 
-            catch (ClassNotFoundException ex) { }
-            catch (InstantiationException ex) { }
-            catch (IllegalAccessException ex) { }
-            catch (javax.swing.UnsupportedLookAndFeelException ex) { }
-        }
-        //</editor-fold>
-        
-       /* Create and display the form */
-        java.awt.EventQueue.invokeLater(new Runnable() {
-            public void run() {
-                new MainWindow().setVisible(true);
-            }
-        });
-    }
+   private static void addClassItem (DefaultMutableTreeNode parent,
+      CmmStat stat, int depth, Set<CmmBasic> ancestors)
+   {
+      if (stat instanceof CmmClassDecl) {
+         walkForClasses (stat, parent, depth, ancestors);
+         return;
+      }
+      if (!(stat instanceof CmmSimpleDecl))
+         return;
+      CmmSimpleDecl declaration = (CmmSimpleDecl) stat;
+      for (CmmSimpleItem item : declaration.items) {
+         if (item == null || item.declarator == null)
+            continue;
+         String name = declaratorName (item.declarator);
+         if (name.length () == 0)
+            continue;
+         DefaultMutableTreeNode child = new DefaultMutableTreeNode (
+            new NodeItem (name + (declaration.body != null ? " ()" : ""),
+               declaration));
+         parent.add (child);
+      }
+   }
 
-    // Variables declaration - do not modify//GEN-BEGIN:variables
-    private javax.swing.JTabbedPane centralTabs;
-    private javax.swing.JToolBar colorToolBar;
-    private javax.swing.JMenuItem compileMenu;
-    private javax.swing.JToolBar componentToolBar;
-    private javax.swing.JPanel designer;
-    private javax.swing.JMenu editMenu;
-    private javax.swing.JTextArea editor;
-    private javax.swing.JMenu fileMenu;
-    private javax.swing.JScrollPane jScrollPane1;
-    private javax.swing.JScrollPane jScrollPane2;
-    private javax.swing.JScrollPane jScrollPane3;
-    private javax.swing.JSplitPane jSplitPane1;
-    private javax.swing.JSplitPane jSplitPane2;
-    private javax.swing.JMenuBar mainMenu;
-    private javax.swing.JTable propTable;
-    private javax.swing.JMenuItem quitMenu;
-    private javax.swing.JMenuItem reflectionMenu;
-    private javax.swing.JPanel scene;
-    private javax.swing.JToolBar shapeToolBar;
-    private javax.swing.JTabbedPane toollBarTabs;
-    private javax.swing.JTree tree;
-    private javax.swing.JMenu viewMenu;
-    // End of variables declaration//GEN-END:variables
+   private static String declaratorName (CmmDeclarator declarator)
+   {
+      if (declarator instanceof CmmBasicDeclarator) {
+         CmmBasicDeclarator basic = (CmmBasicDeclarator) declarator;
+         return basic.qual_name instanceof CmmSimpleName ?
+            ((CmmSimpleName) basic.qual_name).id : "";
+      }
+      for (ChildEntry entry : childNodes (declarator)) {
+         if (entry.node instanceof CmmDeclarator) {
+            String result = declaratorName ((CmmDeclarator) entry.node);
+            if (result.length () > 0)
+               return result;
+         }
+      }
+      return "";
+   }
+
+   /* ---------------------------------------------------------------- */
+   /* Properties and source navigation                                  */
+
+   private static NodeItem selectedNode (JTree tree)
+   {
+      TreePath path = tree.getSelectionPath ();
+      if (path == null)
+         return null;
+      Object value = ((DefaultMutableTreeNode) path.getLastPathComponent ())
+         .getUserObject ();
+      return value instanceof NodeItem ? (NodeItem) value : null;
+   }
+
+   private void treeSelection (JTree tree)
+   {
+      NodeItem item = selectedNode (tree);
+      if (item != null)
+         fillProperties (item.node);
+   }
+
+   private static String valueText (Object value)
+   {
+      if (value == null)
+         return "null";
+      if (value instanceof CmmBasic)
+         return value.getClass ().getSimpleName ();
+      if (value instanceof Collection<?>)
+         return value.getClass ().getSimpleName () + "[" +
+            ((Collection<?>) value).size () + "]";
+      return value.toString ();
+   }
+
+   private void fillProperties (CmmBasic node)
+   {
+      propertyModel.setRowCount (0);
+      try {
+         for (Field field : nodeFields (node))
+            propertyModel.addRow (new Object [] {
+               field.getName (), valueText (field.get (node)) });
+      } catch (IllegalAccessException e) {
+         throw new IllegalStateException (e);
+      }
+   }
+
+   private void treeDoubleClick (JTree tree, MouseEvent event)
+   {
+      TreePath path = tree.getPathForLocation (event.getX (), event.getY ());
+      if (path == null)
+         return;
+      tree.setSelectionPath (path);
+      NodeItem item = selectedNode (tree);
+      if (item != null)
+         jumpToNode (item.node);
+   }
+
+   private void jumpToNode (CmmBasic node)
+   {
+      if (parsedDocument == null || node.src_line <= 0)
+         return;
+      JTextArea editor = parsedDocument.editor;
+      try {
+         int start = editor.getLineStartOffset (node.src_line - 1);
+         int end = editor.getLineEndOffset (node.src_line - 1);
+         sourceTabs.setSelectedComponent (parsedDocument.page);
+         editor.requestFocusInWindow ();
+         editor.select (start, end);
+         editor.scrollRectToVisible (editor.modelToView2D (start).getBounds ());
+      } catch (javax.swing.text.BadLocationException ignored) {
+         // A node outside the edited text has no source selection.
+      }
+   }
+
+   private static void expandAll (JTree tree)
+   {
+      for (int row = 0; row < tree.getRowCount (); row++)
+         tree.expandRow (row);
+   }
+
+   public static void main (final String [] args)
+   {
+      SwingUtilities.invokeLater (() -> new MainWindow (args).setVisible (true));
+   }
 }
-
-/*
-
-    http://stackoverflow.com/questions/54272217/cannot-programatically-compile-java-source-from-string-on-linux
-
-    public static final JavaCompiler JAVAC;
-
-    static {
-        String h = System.getProperty("java.home");
-        if (!h.endsWith("jre")) {
-            h = h.replace("jre", "jdk") + File.separator + "jre";
-            System.setProperty("java.home", h);
-        }
-        System.out.println(System.getProperty("java.home"));
-        JAVAC = ToolProvider.getSystemJavaCompiler();
-    }
-
-    static {
-        if (System.getProperty("os.name").toLowerCase().contains("windows")) { //Added this check
-            String h = System.getProperty("java.home");
-            if (!h.endsWith("jre")) {
-                h = h.replace("jre", "jdk") + File.separator + "jre";
-                System.setProperty("java.home", h);
-            }
-        }
-        JAVAC = ToolProvider.getSystemJavaCompiler();
-    }
-
-    public static class JavaClass extends SimpleJavaFileObject {
-
-        private ByteArrayOutputStream baos = new ByteArrayOutputStream();
-
-        public JavaClass(String className) {
-            super(getUri(className), Kind.CLASS);
-        }
-
-        private static final URI getUri(String className) {
-            try {
-                return new URI(className);
-            } catch (URISyntaxException e) {
-                throw new RuntimeException("Could not parse URI", e);
-            }
-        }
-
-        @Override
-        public OutputStream openOutputStream() throws IOException {
-            return baos;
-        }
-
-        public byte[] getByteCode() {
-            return baos.toByteArray();
-        }
-
-    }
-
-    public static class JavaClassLoader extends ClassLoader {
-
-        private final Map<String, JavaClass> classes = new HashMap<>();
-
-        public JavaClassLoader(ClassLoader classLoader) {
-            super(classLoader);
-        }
-
-        public JavaClass getClass(String name) {
-            return classes.get(name);
-        }
-
-        public JavaClassLoader addClass(JavaClass cc) {
-            classes.put(cc.getName(), cc);
-            return this;
-        }
-
-        @Override
-        protected Class<?> findClass(String name) throws ClassNotFoundException {
-            JavaClass cc = classes.get(name);
-            if (cc == null) {
-                return super.findClass(name);
-            }
-            byte[] byteCode = cc.getByteCode();
-            return defineClass(name, byteCode, 0, byteCode.length);
-        }
-
-    }
-
-    public static class FileManager extends ForwardingJavaFileManager<JavaFileManager> {
-
-        private static final StandardJavaFileManager STANDARD_JAVA_FILE_MANAGER = JAVAC.getStandardFileManager(null, null, null);
-
-        private JavaClassLoader classLoader = new JavaClassLoader(Test.class.getClassLoader());
-
-        public FileManager(String className) {
-            super(STANDARD_JAVA_FILE_MANAGER);
-            this.classLoader.addClass(new JavaClass(className));
-        }
-
-        public JavaClassLoader getClassLoader() {
-            return classLoader;
-        }
-
-        @Override
-        public JavaFileObject getJavaFileForOutput(Location location, String className, Kind kind, FileObject sibling) throws IOException {
-            return classLoader.getClass(className);
-        }
-
-        public byte[] getBytecode(String className) {
-            return classLoader.getClass(className).getByteCode();
-        }
-
-        public Class<?> loadClass(String className) throws ClassNotFoundException {
-            return classLoader.loadClass(className);
-        }
-
-    }
-
-    public static class JavaSource extends SimpleJavaFileObject {
-
-        private final String code;
-
-        public JavaSource(String name, String code) {
-            super(URI.create("string:///" + name.replace('.', '/') + Kind.SOURCE.extension), Kind.SOURCE);
-            this.code = code;
-        }
-
-        @Override
-        public CharSequence getCharContent(boolean ignoreEncodingErrors) {
-            return code;
-        }
-
-    }
-
-
-    public static void main(String[] args) throws Exception {
-        String className = //Class name
-        String code = //Code
-
-        JavaSource sourceCode = new JavaSource(className, code);
-        FileManager fileManager = new FileManager(className);
-        JAVAC.getTask(null, fileManager, null, null, null, Arrays.asList(sourceCode)).call();
-    }
-
-*/

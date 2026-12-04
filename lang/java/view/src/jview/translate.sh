@@ -1,3 +1,5 @@
 #!/bin/sh
-python ../../../../view/grm/cparser.py  ../../../../view/pas/pas.g --java --code pas_parser.java  --ns jview
-python ../../../../view/grm/cproduct.py ../../../../view/pas/pas.g --java --code pas_product.java --ns jview
+# Compatibility wrapper for the original Java view generator script.
+set -e
+cd "$(dirname "$0")/../.."
+exec sh ./translate-cmm.sh "$@"

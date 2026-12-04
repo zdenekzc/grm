@@ -21,6 +21,12 @@ __pycache__/
 .kate-swp
 .swp
 
+# java-view: generated parser/product and compiled classes (make, make clean)
+lang/java/view/.build/
+lang/java/view/src/jview/cmm_parser.java
+lang/java/view/src/jview/cmm_product.java
+lang/java/view/src/jview/textio.java
+
 # csharp-view: generated parser/product and executable (make, make clean)
 lang/csharp/view/cmm_parser.cs
 lang/csharp/view/cmm_product.cs

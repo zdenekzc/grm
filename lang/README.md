@@ -44,7 +44,7 @@ kopie z `lang/pascal/` byla odstraněna.
 | `java/lexer.java` | gibbon `other/learn/java-gitlab/.../Lexer.java` | minimální Java lexer (ident, číslo, separator) | jen demonstrace, neplnohodnotný lexer pro C-- |
 | `java/textio.java` | **`/abc/grm/lang/java/`** (nový port `textio.vala`/`textio.cs`) | současné API pro `cparser.py --java`: `Lexer` + `Output` v package `parserin`, `tokenKind`/`tokenTxt`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuoted*` | **přímo použitelné**; `tests/test_parser_in_java.py` |
 | `java/java-parser/` | **`/abc/java-parser/`** | ručně psaný parser **jazyka Java** (`package cacao.src`; `ClassDef`, `PackageDef`, `Decl`, `Expr`, `Stat`), kompletnější scanner v `Lex.java` (`sy`/`val`/`nextSymbol`) | kostra pro Javu (ne C--): `readChar ()` je prázdné, `buf` se nevytváří, `error ()` je no-op; reference pro scanner, runtime je `java/textio.java` |
-| `java/view/` | gibbon `other/mix/java-view/` | Swing mini IDE (editor, strom, tabulka, překlad přes `javax.tools`) | `javac -d out src/jview/*.java` projde; `build.xml` odkazuje na chybějící `nbproject/build-impl.xml` |
+| `java/view/` | gibbon `other/mix/java-view/`, přepracováno | Swing mini IDE **JavaView** nad parserem z `cmm.g`: záložky zdrojů, stromy Classes/AST a Properties přes reflexi veřejných polí AST, skoky na řádek, Parser output přes `product.py` (reálné predikáty) | `cd lang/java/view && make`; `make run` nebo `sh run-example.sh --parse`; projde i `ant`; vyžaduje JDK a X |
 | `js/textio.js` | **`/abc/grm/lang/js/`** (nový port `textio.vala`) | současné API pro `cparser.py --js`: `Lexer` + `Output`, `tokenKind`/`tokenTxt`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuoted*` | **přímo použitelné**; `tests/test_parser_in_js.py` |
 | `js/view/` | gibbon `other/mix/js/jsview.html,jsview.py`, přepsáno | prohlížečové mini IDE (EasyUI + ACE editor + stromy Classes/AST + Properties) nad generovaným JS parserem; Parser output přes `product.py` (reálné predikáty) | `cd lang/js/view && make run`, otevřít `http://localhost:1234/jsview.html`; EasyUI/ACE z CDN |
 | `pascal/textio.pas` | gibbon `other/mix/pas-parser/` | datové I/O (`TToken`, `GetToken`, `IdentTxt`/`NumberTxt`/`StringTxt`), **ne** zdrojový lexér: nemá `NextToken`/`Mark`/`Rewind` | pro `pparser.py` to nestačí — zdrojový lexér chybí; originál `lex0.pas` je v gibbonu `other/pascal/pas/` |
@@ -80,8 +80,8 @@ Původní gibbon lexery pro JS a Rust (`token`/`tokenText`,
 (z `/abc/java-parser`) je kostra parseru jazyka Java; jako reference
 scanneru zůstává, runtime pro C-- je `java/textio.java`. Projekty
 `java/view` a `csharp/view` jsou použitelné jako malá IDE samy o sobě.
-C# varianta má generovaný parser z `cmm.g` zapojený v **Parse C--**;
-Java varianta zůstává původní ukázkou bez tohoto napojení.
+C# i Java varianta mají generovaný parser z `cmm.g` zapojený v
+**Parse C--** a používají `lang/vala/view/product.py` pro plný výstup.
 
 ## Vala: parser + view
 
@@ -113,10 +113,24 @@ metody `subitems()` a `properties()` jako Vala/C++. Pro plný Parser output
 se používá společný `lang/vala/view/product.py` s reálnými predikáty;
 při jeho nedostupnosti slouží lokální C# produkt jako záloha.
 
+## Java: parser + view
+
+```sh
+cd lang/java/view
+make
+./run-example.sh --parse
+```
+
+Vygenerovaný Java parser s runtime `java/textio.java` ověřuje také
+`python3 tests/test_parser_in_java.py` (5/5 ukázek). Swing view používá
+stejnou reflexi AST jako C# varianta a společný `product.py` pro Parser
+output. Souběžně funguje `ant compile` a `ant run`.
+
 ## Ověření při kopírování (2026-11-27)
 
 ```
-javac -d /tmp/jview-out lang/java/view/src/jview/*.java        # rc=0
+cd lang/java/view && make                                     # rc=0 (JDK)
+cd lang/java/view && ant compile                              # rc=0
 cd lang/csharp/view && make                                   # rc=0 (mcs/mono)
 cd lang/csharp/view && xbuild SharpView.csproj                # rc=0
 valac -C lang/vala/textio.vala                                 # rc=0 (2 warningy)

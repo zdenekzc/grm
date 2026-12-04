@@ -870,7 +870,7 @@ class CProduct (CodeOutput) :
                  self.incIndent ()
                  self.putLn (self.access + "send_" + artificial.call_name + " (param);")
                  self.decIndent ()
-              elif self.csharp :
+              elif self.csharp or self.java :
                  # Managed references use the generated conversion method,
                  # not a C pointer cast.
                  self.incIndent ()
