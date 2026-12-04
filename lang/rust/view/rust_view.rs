@@ -2778,7 +2778,7 @@ fn run_product(root: &str, text: &str) -> String {
 
 fn project_root() -> String {
     if let Ok(exe) = fs::read_link("/proc/self/exe") {
-        // <root>/lang/rust/view/rust-view.bin
+        // <root>/lang/_build/rust-view/rust-view.bin
         let mut dir = exe;
         for _ in 0..4 {
             if let Some(parent) = dir.parent() {

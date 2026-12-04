@@ -16,7 +16,7 @@ Výchozí paleta je One Dark / Zed, stejná jako u cursive-view; vzhled
 **Turbo Vision** s barvami Midnight Commandera v Tango terminálu
 (panelová modř `#3465a4`, desktop `#204a87`, teal výběr `#06989a`
 s černým textem, světle šedé oddělovače, žlutá klíčová slova, teal
-stavový řádek) se zapne `./rust-view.bin --tv`
+stavový řádek) se zapne `../../_build/rust-view/rust-view.bin --tv`
 (viz `lang/rust/cursive-view`, oba nástroje sdílejí stejné palety).
 
 ## Build a spuštění
@@ -24,8 +24,8 @@ stavový řádek) se zapne `./rust-view.bin --tv`
 ```sh
 cd lang/rust/view
 make                 # vygeneruje parser + view_introspect.rs, přeloží
-./rust-view.bin      # otevře tests/parsers/cmm_demo.cc
-./rust-view.bin --parse tests/parsers/cmm_demo.cc
+../../_build/rust-view/rust-view.bin      # otevře tests/parsers/cmm_demo.cc
+../../_build/rust-view/rust-view.bin --parse tests/parsers/cmm_demo.cc
 sh run-example.sh tests/examples/dama.cc --parse
 ```
 
@@ -36,6 +36,7 @@ sh run-example.sh tests/examples/dama.cc --parse
 - `gen-view.py` → `view_introspect.rs`.
 
 Vygenerované zdroje i binárka jsou v `.gitignore` (`make clean` je smaže).
+Binárka je v `../../_build/rust-view/`, generované zdroje zůstávají zde.
 
 ## Ovládání
 

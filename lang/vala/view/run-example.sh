@@ -12,7 +12,8 @@
 
 cd "$(dirname "$0")" || exit 1
 
-if [ ! -x vala-view.bin ] ; then
+OUT=../../_build/vala-view
+if [ ! -x "$OUT/vala-view.bin" ] ; then
    make || exit 1
 fi
 
@@ -36,4 +37,4 @@ if [ -f "$example" ] ; then
    grep -v '^[[:space:]]*#' "$example" > "$src"
 fi
 
-exec ./vala-view.bin --no-default "$src" $args
+exec "$OUT/vala-view.bin" --no-default "$src" $args

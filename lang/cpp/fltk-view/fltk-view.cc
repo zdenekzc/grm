@@ -46,7 +46,7 @@
 /* ---------------------------------------------------------------------- */
 
 static std::string project_root () {
-   // binarka je v <root>/lang/cpp/fltk-view: 4x dirname od souboru
+   // binarka je v <root>/lang/_build/cpp-fltk-view: 4x dirname od souboru
    char buf [4096];
    ssize_t len = readlink ("/proc/self/exe", buf, sizeof (buf) - 1);
    if (len <= 0)

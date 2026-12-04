@@ -1,4 +1,5 @@
 # java-view: small Swing IDE for the generated Java parser (cmm.g).
+# Parser/product sources stay next to the GUI; classes use lang/_build.
 #
 #   make          generate the parser/product and compile the GUI
 #   make run      run the GUI
@@ -8,7 +9,7 @@
 #
 # Requires: javac, java, python3.
 
-OUT = .build
+OUT = ../../_build/java-view
 SOURCES = src/jview/MainWindow.java src/jview/cmm_parser.java \
           src/jview/cmm_product.java src/jview/textio.java
 
@@ -26,7 +27,7 @@ run: build
 	java -cp $(OUT) jview.MainWindow
 
 clean:
-	rm -rf $(OUT) src/jview/cmm_parser.java src/jview/cmm_product.java \
+	rm -rf $(OUT) .build src/jview/cmm_parser.java src/jview/cmm_product.java \
 	       src/jview/textio.java
 
 .PHONY: build run clean

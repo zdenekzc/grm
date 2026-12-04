@@ -390,6 +390,7 @@ def source_modules (base_dir) :
    d.clean_subdir ("lang/java/view")
    d.clean_subdir ("lang/js/view")
    d.clean_subdir ("lang/vala/view")
+   d.clean_subdir ("lang/rust")
    d.clean_subdir ("lang/rust/view")
    d.clean_subdir ("lang/rust/cursive-view")
    d.clean_subdir ("lang/pascal/p2c")
@@ -397,7 +398,7 @@ def source_modules (base_dir) :
    d.clean_subdir ("lang/pascal/ev3")
    d.clean_subdir ("lang/pascal/view")
 
-   d.clean_dir ("$(top_srcdir)/_build", "$(top_srcdir)/lang/rust/build")
+   d.clean_dir ("$(top_srcdir)/_build", "$(top_srcdir)/lang/_build")
    d.clean_pycache_all ()   # __pycache__ ve vsech adresarich (code/, view/, ...)
 
    # -- grm: generator parseru (Python, nic se nepreklada) --

@@ -32,6 +32,14 @@ datové I/O (`TToken`/`GetToken`/`IdentTxt`), ne zdrojový lexér; originál
 lexéru (gibbon `lex0.pas`) zůstává v `/abc/gibbon/other/pascal/pas/`,
 kopie z `lang/pascal/` byla odstraněna.
 
+## Build výstupy
+
+Binárky, objektové soubory, `.class`, Cargo targety a dočasné výstupy mají
+společný domov v **`lang/_build/<projekt>/`**. Generované parsery a produkty
+zůstávají mezi zdroji jednotlivých backendů, aby byly snadno vidět.
+Vlastní `make clean` v adresáři projektu i kořenový `make clean` (vygenerovaný
+skriptem `grm-makefiles.py`) odstraní tyto výstupy.
+
 ## Inventář
 
 | cesta | zdroj | co to je | stav |
@@ -90,7 +98,7 @@ Ověřeno, že generovaný Vala parser z `lang/pas.g` funguje s `vala/textio.val
 ```sh
 cd lang/vala/view
 make                     # vygeneruje parser/product a přeloží view
-timeout 3 ./vala-view.bin  # rc=124 => GUI běží (Gtk.main)
+timeout 3 ../../_build/vala-view/vala-view.bin  # rc=124 => GUI běží (Gtk.main)
 ```
 
 `Parse Pascal` v menu vezme text z editoru, zavolá `Parser.openString /
@@ -137,7 +145,7 @@ valac -C lang/vala/textio.vala                                 # rc=0 (2 warning
 cd lang/pascal && fpc -Fu. -Mdelphiunicode textio.pas          # rc=0 (27 warningů)
 fpc -Fu. -Mdelphiunicode pas_parser.pas                        # pparser: nil u string pole
 cd lang/cpp/fltk-view && make                                  # rc=0 (fltk-view.bin)
-cd lang/vala/view && make && timeout 3 ./vala-view.bin         # rc=0 / 124 (GUI běží)
+cd lang/vala/view && make && timeout 3 ../../_build/vala-view/vala-view.bin         # rc=0 / 124 (GUI běží)
 node --check lang/js/textio.js                                  # rc=0
 cd lang/js/view && make && python3 jsview.py -p 1234 &          # EasyUI IDE v prohlížeči
 pkg-config --modversion gtksourceview-3.0                      # chybí

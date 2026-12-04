@@ -1,23 +1,20 @@
 #!/bin/sh
 # Vygeneruje Rust parser a produkt z cmm/cmm.g, zkopíruje runtime
-# (textio.rs -> lexer.rs) a napíše crate root cmm_main.rs.
-# Lze spustit odsud i odjinud; výstupy vznikají v lang/rust/build/.
+# (textio.rs -> lexer.rs) a napíše crate root. Zdroje zůstávají v tomto
+# adresáři; spustitelný soubor vytváří compile.sh v lang/_build.
 set -e
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
-OUT="$HERE/build"
 G="$ROOT/cmm/cmm.g"
 
-mkdir -p "$OUT"
-
-python3 "$ROOT/grm/cparser.py"  "$G" --rust --class Parser \
-        --code "$OUT/cmm_parser.rs"
+python3 "$ROOT/grm/cparser.py" "$G" --rust --class Parser \
+        --code "$HERE/cmm_parser.rs"
 python3 "$ROOT/grm/cproduct.py" "$G" --rust --class Product --super Output \
-        --parser cmm_parser --code "$OUT/cmm_product.rs"
-cp "$HERE/textio.rs" "$OUT/lexer.rs"
+        --parser cmm_parser --code "$HERE/cmm_product.rs"
+cp "$HERE/textio.rs" "$HERE/lexer.rs"
 
-cat > "$OUT/cmm_main.rs" <<'EOF'
+cat > "$HERE/cmm_main.rs" <<'EOF'
 #![allow(warnings, unused)]
 
 mod lexer;

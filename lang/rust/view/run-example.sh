@@ -11,7 +11,8 @@
 
 cd "$(dirname "$0")" || exit 1
 
-if [ ! -x rust-view.bin ] ; then
+OUT=../../_build/rust-view
+if [ ! -x "$OUT/rust-view.bin" ] ; then
    make || exit 1
 fi
 
@@ -25,4 +26,4 @@ for a in "$@" ; do
    esac
 done
 
-exec ./rust-view.bin --no-default $args "$example"
+exec "$OUT/rust-view.bin" --no-default $args "$example"

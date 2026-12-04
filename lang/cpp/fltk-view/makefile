@@ -14,23 +14,27 @@ FLTK_LDFLAGS = $(shell fltk-config --use-images --ldflags)
 
 CXXFLAGS = -std=c++20 -w $(FLTK_CFLAGS)
 LDLIBS = $(FLTK_LDFLAGS)
+OUT = ../../_build/cpp-fltk-view
+BIN = $(OUT)/fltk-view.bin
 
 GENERATED = cmm_parser.h cmm_parser.cpp cmm_product.h cmm_product.cpp
 RUNTIME = collection.h containers.h conv.cc conv.h dictionary.h envio.cc \
           envio.h inf.cc inf.h ioexception.h msglevel.h parser_lexer.h \
           sequence.h std.h str.cc str.h textio.cc textio.h
 
-fltk-view.bin: fltk-view.cc cmm_parser.cpp cmm_product.cpp $(RUNTIME)
+$(BIN): fltk-view.cc cmm_parser.cpp cmm_product.cpp $(RUNTIME)
+	@mkdir -p $(OUT)
 	$(CXX) $(CXXFLAGS) -I. fltk-view.cc cmm_parser.cpp cmm_product.cpp \
 	      textio.cc envio.cc str.cc conv.cc inf.cc $(LDLIBS) -o $@
 
 cmm_parser.h cmm_parser.cpp: ../../../cmm/cmm.g translate-cmm.sh
 	sh translate-cmm.sh
 
-run: fltk-view.bin
-	./fltk-view.bin
+run: $(BIN)
+	$(BIN)
 
 clean:
 	rm -f fltk-view.bin $(GENERATED) $(RUNTIME)
+	rm -rf $(OUT)
 
 .PHONY: run clean

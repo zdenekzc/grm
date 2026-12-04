@@ -8,7 +8,7 @@ Menu E&V3:
     Compile EV3 Pascal (F5)  přeloží otevřený .pas in-process přes
                              ev3pas_comp (parser + sémantika), Instructions
                              (instrukční listing + .rbf bajty) a ev3p2c
-                             (C++ produkt); výstupy do _output/, listing
+                             (C++ produkt); výstupy do lang/_build/pascal-ev3/,
                              a .cpp se otevřou v editoru, Classes/Tree
                              dostanou symbolové tabulky (step, a, b, c, timer)
     Examples                 examples/example.pas
@@ -143,7 +143,7 @@ class Ev3Window (ViewWindow) :
        for title, rel in [
             ("Example (Step procedure, .rbf)", "examples/example.pas"),
             ("EV3 grammar (ev3pas.g)",         "ev3pas.g"),
-            ("Instruction listing (example)",  "example_instr.txt"),
+            ("Instruction listing (example)",  "../../_build/pascal-ev3/example_instr.txt"),
        ] :
            act = QAction (title, self)
            act.triggered.connect (lambda checked = False, f = rel :
@@ -156,11 +156,24 @@ class Ev3Window (ViewWindow) :
        self.loadFile (fileName)
        self.ensureProject (fileName)
 
+   def outputFileName (self, fileName, extension = "") :
+      """Compiler outputs share lang/_build/pascal-ev3 (not source dirs)."""
+      fileName = os.path.basename (fileName)
+      if extension != "" :
+         fileName, ext = os.path.splitext (fileName)
+         if fileName.find ('-') >= 0 and extension.startswith ('_') :
+            extension = extension.replace ('_', '-')
+         fileName = fileName + extension
+      fileName = os.path.abspath (os.path.join (ev3_dir, "..", "_build",
+                                                "pascal-ev3", fileName))
+      self.createDir (fileName)
+      return fileName
+
    # -----------------------------------------------------------------------
 
    def compile_ev3 (self) :
        """Compile the current .pas file: instruction listing, .rbf bytes
-       and the ev3p2c C++ product land in _output/, the listing and the
+       and the ev3p2c C++ product land in lang/_build/pascal-ev3/,
        .cpp open in editor tabs, symbol tables go to Classes/Tree."""
        editor = self.getEditor ()
        if editor == None :

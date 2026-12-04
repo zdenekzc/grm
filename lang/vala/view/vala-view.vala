@@ -183,7 +183,7 @@ public class ValaView : Gtk.Window
     /* ---------------------------------------------------------------- */
     /* zdrojove soubory v zalozkach                                     */
 
-    /* koren projektu: binarka je v <root>/lang/vala/view (4x dirname
+    /* koren projektu: binarka je v <root>/lang/_build/vala-view (4x dirname
        od souboru binarky) */
     private string project_root () {
         var exe = GLib.FileUtils.read_link ("/proc/self/exe");

@@ -50,9 +50,9 @@ Vala (referenční C-like backend).
   (parser + produkt + `lexer.rs` + crate root + `data/` + `run.sh`);
   pro `pas.g` i `cmm.g` dává 5/5 (u cmm se vynechává `cmm_quicksort` —
   potřebuje reálné predikáty, stejně jako u csharp/java/cpp).
-- `translate.sh` a `compile.sh` v tomto adresáři generují a přeloží
-  `cmm.g` (do `build/`: `cmm_parser.rs`, `cmm_product.rs`, `lexer.rs`,
-  `cmm_main.rs` → `cmm_test.bin`); `build/` je v `.gitignore`.
+- `translate.sh` a `makefile` vygenerují `cmm_parser.rs`, `cmm_product.rs`,
+  `lexer.rs` a `cmm_main.rs` přímo v tomto adresáři; `compile.sh` vytvoří
+  binárku v `../_build/rust-parser/cmm_test.bin`.
 - `view/` — **rust-view**, textové IDE v terminálu (obdoba `lang/vala/view`
   a `lang/cpp/fltk-view`): panely Classes / AST / Properties, editor se
   zvýrazňováním C--, Parser output přes `product.py`, paleta příkazů a
@@ -96,7 +96,7 @@ Ručně pro `cmm.g`:
 ```sh
 sh lang/rust/translate.sh
 sh lang/rust/compile.sh
-./lang/rust/build/cmm_test.bin tests/parsers/cmm_min.cc
+./lang/_build/rust-parser/cmm_test.bin tests/parsers/cmm_min.cc
 ```
 
 Textové IDE:
@@ -104,7 +104,7 @@ Textové IDE:
 ```sh
 cd lang/rust/view
 make
-./rust-view.bin --parse ../../../tests/parsers/cmm_demo.cc
+../../_build/rust-view/rust-view.bin --parse ../../../tests/parsers/cmm_demo.cc
 # nebo: sh run-example.sh tests/parsers/cmm_demo.cc --parse
 ```
 
@@ -113,7 +113,7 @@ Cursive IDE (totéž na knihovně cursive):
 ```sh
 cd lang/rust/cursive-view
 make
-./target/release/cursive-view --parse ../../../tests/parsers/cmm_demo.cc
+../../_build/rust-cursive-view/release/cursive-view --parse ../../../tests/parsers/cmm_demo.cc
 # nebo: sh run-example.sh tests/parsers/cmm_demo.cc --parse
 ```
 

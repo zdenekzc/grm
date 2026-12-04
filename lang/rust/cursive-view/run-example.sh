@@ -11,7 +11,8 @@
 
 cd "$(dirname "$0")" || exit 1
 
-if [ ! -x target/release/cursive-view ] ; then
+OUT=../../_build/rust-cursive-view
+if [ ! -x "$OUT/release/cursive-view" ] ; then
    make || exit 1
 fi
 
@@ -25,4 +26,4 @@ for a in "$@" ; do
    esac
 done
 
-exec ./target/release/cursive-view --no-default $args "$example"
+exec "$OUT/release/cursive-view" --no-default $args "$example"

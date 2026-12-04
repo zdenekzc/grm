@@ -8,13 +8,13 @@ sémantikou převzatou ze starého převodníku `/abc/gibbon/other/conv/pro`
 tříd a položek jako `pas.g`).
 
 ```sh
-make view     # IDE PasView (lazbuild): ./PasView [soubor.pas]
+make view     # IDE PasView (lazbuild): ../../_build/pascal-view/PasView [soubor.pas]
 make          # translate.sh (pas_parser.pas, pas_product.pas) + pastest (fpc)
 make test     # pastest na ../p2c/examples/*.pas, vypis produktu
-./pastest soubor.pas ...     # parse: "OK soubor" nebo chyba
-./pastest -p soubor.pas      # parse a vypis zdroje produktem
-./pastest -s soubor.pas      # parse a semantika: pocty, nenalezena jmena, typy, nesoulady prirazeni
-./pastest -u soubor.pas      # jako -s a navic vyrazy neznameho typu
+../../_build/pascal-view/pastest soubor.pas ...     # parse: "OK soubor" nebo chyba
+../../_build/pascal-view/pastest -p soubor.pas      # parse a vypis zdroje produktem
+../../_build/pascal-view/pastest -s soubor.pas      # parse a semantika: pocty, nenalezena jmena, typy, nesoulady prirazeni
+../../_build/pascal-view/pastest -u soubor.pas      # jako -s a navic vyrazy neznameho typu
 make test-conv               # zdroje stareho prevodniku: parse, produkt, znovu parse, semantika
 ```
 

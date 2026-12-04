@@ -13,7 +13,7 @@ Převzato z gibbonu (`/abc/gibbon/view/ev3/`): gramatika `ev3pas.g`
 ```sh
 cd lang/pascal/ev3
 make          # vygeneruje ev3pas_parser.py + ev3pas_product.py
-make run      # examples/example.pas -> example_instr.txt + example.rbf + example_p2c.cpp
+make run      # příklad -> ../../_build/pascal-ev3/{example_instr.txt,example.rbf,example_p2c.cpp}
 make view     # PyQt IDE view/view-ev3.py (F5 = compile otevřeného .pas)
 python3 run_ev3.py <source.pas>
 ```
@@ -32,7 +32,7 @@ Info panel dole), předloha je gibbon Qt view `/abc/gibbon/view/ev3/`:
 
 Menu **EV3 → Compile EV3 Pascal (F5)** přeloží otevřený `.pas` in-process
 (týž mechanismus jako `run_ev3.py`): instrukční listing, `.rbf` a C++
-produkt `ev3p2c` vzniknou v `_output/`, listing a `.cpp` se otevřou v
+produkt `ev3p2c` vzniknou v `../../_build/pascal-ev3/`, listing a `.cpp` se otevřou v
 editoru, Classes/Tree dostanou symbolové tabulky (`example → step, a,
 b, c, timer` jako v gibbonu). Dále nabídka Examples (example.pas,
 `ev3pas.g` pro &Grammar menu, hotový listing).

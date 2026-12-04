@@ -941,7 +941,7 @@ pub fn run_product(root: &str, text: &str) -> String {
 }
 
 pub fn project_root() -> String {
-    // binárka je <root>/lang/rust/cursive-view/target/{debug,release}/...
+    // binárka je <root>/lang/_build/rust-cursive-view/{debug,release}/...
     // — choď nahoru, dokud nenajdeš kořen projektu (PROJECT.md)
     if let Ok(exe) = fs::read_link("/proc/self/exe").or_else(|_| std::env::current_exe()) {
         let mut dir = exe.parent().map(|p| p.to_path_buf()).unwrap_or_default();

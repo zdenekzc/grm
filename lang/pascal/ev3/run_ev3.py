@@ -4,7 +4,7 @@ run_ev3.py — přeloží EV3 Pascal zdroj na instrukční listing a .rbf.
 
 Použití: python3 run_ev3.py <source.pas>
 
-Výstupy (vedle zdroje):
+Výstupy (v aktuálním adresáři; make run přepne do lang/_build/pascal-ev3/):
   <base>_instr.txt  instruction listing (opcodes EV3 VM)
   <base>.rbf        bajty programu pro Lego EV3 (header "LEGO")
   <base>_p2c.cpp    C++ verze přes ev3p2c.py (jako v gibbon pluginu)

@@ -72,11 +72,11 @@
     <Version Value="11"/>
     <PathDelim Value="/"/>
     <Target>
-      <Filename Value="PasView"/>
+      <Filename Value="../../_build/pascal-view/PasView"/>
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <UnitOutputDirectory Value=".build/lib/$(TargetCPU)-$(TargetOS)"/>
+      <UnitOutputDirectory Value="../../_build/pascal-view/lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <Linking>
       <Options>

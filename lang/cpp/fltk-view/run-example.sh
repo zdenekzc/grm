@@ -12,7 +12,8 @@
 
 cd "$(dirname "$0")" || exit 1
 
-if [ ! -x fltk-view.bin ] ; then
+OUT=../../_build/cpp-fltk-view
+if [ ! -x "$OUT/fltk-view.bin" ] ; then
    make || exit 1
 fi
 
@@ -36,4 +37,4 @@ if [ -f "$example" ] ; then
    grep -v '^[[:space:]]*#' "$example" > "$src"
 fi
 
-exec ./fltk-view.bin --no-default "$src" $args
+exec "$OUT/fltk-view.bin" --no-default "$src" $args

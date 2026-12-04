@@ -37,8 +37,8 @@ Barvy jsou v `src/theme.rs` ve struktuře `Look` (dvě instance, přepíná
 ```sh
 cd lang/rust/cursive-view
 make                 # vygeneruje parser + introspekci, cargo build --release
-./target/release/cursive-view          # otevře tests/parsers/cmm_demo.cc
-./target/release/cursive-view --parse tests/parsers/cmm_demo.cc
+../../_build/rust-cursive-view/release/cursive-view          # otevře tests/parsers/cmm_demo.cc
+../../_build/rust-cursive-view/release/cursive-view --parse tests/parsers/cmm_demo.cc
 sh run-example.sh tests/examples/dama.cc --parse
 ```
 
@@ -51,8 +51,8 @@ sh run-example.sh tests/examples/dama.cc --parse
 
 První `cargo build` stáhne cursive + crossterm + dependencies z crates.io.
 `Cargo.lock` je commitnutý (reprodukovatelný build); vygenerované zdroje a
-`target/` jsou v `.gitignore` (`make clean` smaže `target/` i generované
-zdroje).
+Cargo výstupy jsou v `.gitignore`. Cargo používá
+`../../_build/rust-cursive-view/` místo lokálního `target/`.
 
 ## Ovládání
 

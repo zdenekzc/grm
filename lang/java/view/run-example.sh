@@ -8,7 +8,8 @@
 # are stubs). Parser output uses product.py with the real C-- compiler.
 set -e
 cd "$(dirname "$0")"
-[ -f .build/jview/MainWindow.class ] || make
+OUT=../../_build/java-view
+[ -f "$OUT/jview/MainWindow.class" ] || make
 
 example="tests/parsers/cmm_demo.cc"
 args=""
@@ -27,4 +28,4 @@ if [ -f "$example" ]; then
    grep -v '^[[:space:]]*#' "$example" > "$src"
 fi
 
-exec java -cp .build jview.MainWindow --no-default "$src" $args
+exec java -cp "$OUT" jview.MainWindow --no-default "$src" $args

@@ -1,4 +1,5 @@
 # sharp-view: small WinForms IDE for the generated C# parser (cmm.g).
+# Parser/product sources stay next to the GUI; build outputs use lang/_build.
 #
 #   make          generate cmm_parser.cs/cmm_product.cs and compile
 #   make run      run the GUI with Mono
@@ -8,21 +9,25 @@
 #
 # Requires: mcs, mono, python3.
 
-build: sharp-view.exe
+OUT = ../../_build/csharp-view
+BIN = $(OUT)/sharp-view.exe
 
-sharp-view.exe: MainWindow.cs Program.cs cmm_parser.cs cmm_product.cs ../textio.cs
+build: $(BIN)
+
+$(BIN): MainWindow.cs Program.cs cmm_parser.cs cmm_product.cs ../textio.cs
+	@mkdir -p $(OUT)
 	mcs -target:winexe -out:$@ -r:System.Windows.Forms -r:System.Drawing \
 	    MainWindow.cs Program.cs cmm_parser.cs cmm_product.cs ../textio.cs
 
 cmm_parser.cs cmm_product.cs: ../../../cmm/cmm.g translate-cmm.sh
 	sh translate-cmm.sh
 
-run: sharp-view.exe
-	mono ./sharp-view.exe
+run: $(BIN)
+	mono $(BIN)
 
 clean:
+	rm -rf $(OUT) bin obj
 	rm -f sharp-view.exe sharp-view.exe.mdb sharp-view.exe.config \
 	      cmm_parser.cs cmm_product.cs
-	rm -rf bin obj
 
 .PHONY: build run clean

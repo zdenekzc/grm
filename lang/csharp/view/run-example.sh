@@ -8,7 +8,8 @@
 # are stubs). Parser output uses product.py with the real C-- compiler.
 set -e
 cd "$(dirname "$0")"
-[ -f sharp-view.exe ] || make
+OUT=../../_build/csharp-view
+[ -f "$OUT/sharp-view.exe" ] || make
 
 example="tests/parsers/cmm_demo.cc"
 args=""
@@ -27,4 +28,4 @@ if [ -f "$example" ]; then
    grep -v '^[[:space:]]*#' "$example" > "$src"
 fi
 
-exec mono ./sharp-view.exe --no-default "$src" $args
+exec mono "$OUT/sharp-view.exe" --no-default "$src" $args

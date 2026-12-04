@@ -17,7 +17,7 @@ test:
 CLEAN_FILES =
 
 clean:
-	- rm -rf $(top_srcdir)/_build $(top_srcdir)/lang/rust/build
+	- rm -rf $(top_srcdir)/_build $(top_srcdir)/lang/_build
 	find $(top_srcdir) -name __pycache__ -type d -prune -exec rm -rf {} +
 	test -z "$(CLEAN_FILES)" || rm -f $(CLEAN_FILES)
 	$(MAKE) -C grm clean
@@ -29,6 +29,7 @@ clean:
 	$(MAKE) -C lang/java/view clean
 	$(MAKE) -C lang/js/view clean
 	$(MAKE) -C lang/vala/view clean
+	$(MAKE) -C lang/rust clean
 	$(MAKE) -C lang/rust/view clean
 	$(MAKE) -C lang/rust/cursive-view clean
 	$(MAKE) -C lang/pascal/p2c clean

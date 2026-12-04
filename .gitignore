@@ -4,7 +4,8 @@ docs/_output/
 # Generated cmm parser/product (cmm/cmm_run.py)
 _output/
 
-# Build artifacts: object files, generated executables (.bin)
+# Build artifacts: language projects share lang/_build/<project>/
+lang/_build/
 *.o
 *.bin
 
@@ -21,38 +22,31 @@ __pycache__/
 .kate-swp
 .swp
 
-# java-view: generated parser/product and compiled classes (make, make clean)
-lang/java/view/.build/
+# Generated parser/product/runtime sources stay visible beside the GUI
+# sources; compiled outputs are covered by lang/_build/ above.
 lang/java/view/src/jview/cmm_parser.java
 lang/java/view/src/jview/cmm_product.java
 lang/java/view/src/jview/textio.java
 
-# csharp-view: generated parser/product and executable (make, make clean)
 lang/csharp/view/cmm_parser.cs
 lang/csharp/view/cmm_product.cs
-lang/csharp/view/sharp-view.exe
-lang/csharp/view/sharp-view.exe.mdb
-lang/csharp/view/sharp-view.exe.config
-lang/csharp/view/obj/
 
-# vala-view: generated parsers (make/translate-cmm.sh, make clean)
 lang/vala/view/cmm_parser.vala
 lang/vala/view/cmm_product.vala
 lang/vala/view/pas_parser.vala
 lang/vala/view/pas_product.vala
-lang/vala/view/vala-view*.bin
 
-# rust: generated parser/product, copied runtime, crate root and binary
-# (translate.sh, compile.sh)
+# Standalone Rust parser; build/ is the pre-_build legacy directory.
 lang/rust/build/
+lang/rust/cmm_parser.rs
+lang/rust/cmm_product.rs
+lang/rust/lexer.rs
+lang/rust/cmm_main.rs
 
-# rust-view: generated parser/introspection + copied runtime (translate-cmm.sh, make clean)
 lang/rust/view/cmm_parser.rs
 lang/rust/view/lexer.rs
 lang/rust/view/view_introspect.rs
-lang/rust/view/rust-view.bin
 
-# js-view: generated parser/product + copied runtime and demo (translate-cmm.sh, makefile)
 lang/js/view/cmm_parser.js
 lang/js/view/cmm_product.js
 lang/js/view/lexer.js
@@ -81,4 +75,3 @@ lang/cpp/fltk-view/str.cc
 lang/cpp/fltk-view/str.h
 lang/cpp/fltk-view/textio.cc
 lang/cpp/fltk-view/textio.h
-lang/cpp/fltk-view/fltk-view.bin

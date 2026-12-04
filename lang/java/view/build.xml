@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <project name="java-view" default="compile" basedir=".">
   <description>Swing viewer for the Java parser generated from cmm.g.</description>
+  <property name="build.dir" location="../../_build/java-view"/>
 
   <target name="generate">
     <exec executable="sh" failonerror="true">
@@ -9,8 +10,8 @@
   </target>
 
   <target name="compile" depends="generate">
-    <mkdir dir=".build"/>
-    <javac srcdir="src" destdir=".build" encoding="UTF-8"
+    <mkdir dir="${build.dir}"/>
+    <javac srcdir="src" destdir="${build.dir}" encoding="UTF-8"
            includeantruntime="false">
       <include name="jview/MainWindow.java"/>
       <include name="jview/cmm_parser.java"/>
@@ -20,10 +21,11 @@
   </target>
 
   <target name="run" depends="compile">
-    <java classname="jview.MainWindow" classpath=".build" fork="true"/>
+    <java classname="jview.MainWindow" classpath="${build.dir}" fork="true"/>
   </target>
 
   <target name="clean">
+    <delete dir="${build.dir}"/>
     <delete dir=".build"/>
     <delete file="src/jview/cmm_parser.java"/>
     <delete file="src/jview/cmm_product.java"/>
