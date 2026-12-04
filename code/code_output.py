@@ -710,6 +710,9 @@ class CodeOutput (Output) :
 
        "initialization"
        if self.pascal or self.csharp or self.java or self.vala or self.js :
+          if self.pascal and func_obj.is_constructor :
+             # Parser.Create must run Lexer.Create (lexer state, defines)
+             self.putLn ("inherited Create;")
           if self.js and func_obj.is_constructor :
              # a derived JavaScript class must call super () before it
              # assigns its own fields (this.x = ...)

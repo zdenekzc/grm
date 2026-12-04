@@ -45,6 +45,7 @@ begin
           on e: Exception do
           begin
             writeln (ParamStr (i), ':', e.Message);
+            if print then DumpExceptionBackTrace (System.StdOut);
             bad := true;
           end;
         end;

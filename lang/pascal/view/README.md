@@ -32,8 +32,17 @@ zavorky kolem porovnani (`and`, `or` vazou silneji), `copy` a `length`, `ord (to
 `TreeIfc`, `PropertyIfc` a u kazde tridy `properties`, `subitems`, `type_name`
 (`auxMethodsPascal`; vycty pres `GetEnumName`).
 
-## Mezery v gramatice pas.g
+## Gramatika pas.g (doplneno 2026-12-04)
 
-Zdroje `/abc/gibbon/other/conv/pro` zatim neprojdou (stejne jako parser v Pythonu):
-volani `f ()`, `else` v `case`, `^M`, `{$IFDEF}`, `TType = class;`, `with p^ do`,
-typovane konstanty zaznamu, prazdna mnozina `[]`.
+Aby prosly zdroje stareho prevodniku (`/abc/gibbon/other/conv/pro`, `list`, `cpp` - 26 souboru,
+asi 24 000 radku; parse, vypis produktem a znovu parse):
+volani `f ()`, `;` pred `else` / `end` v `case` a `on`, `^M` (`TCtrlCharExpr`), `TX = class;`
+(trida bez tela, `with_body`), `with e as T do` (`with_item` je vyraz), konstanta zaznamu
+`(a: 1; b: 2)` (`struct_sect`, `struct_item` mel typ `TStructSect`), prazdna mnozina `[]`,
+`inherited;` bez jmena, direktivy `read`, `write`, `default` jako jmena ve vyrazech
+(`write (x)` - `TDirectiveExpr`, klicova slova jsou jen kvuli `property`).
+Lexer: `{$IFDEF}`, `{$IFNDEF}`, `{$ELSE}`, `{$ENDIF}`, `{$DEFINE}`, `{$UNDEF}` (`FPC` predefinovano).
+
+Produkt (`cproduct.py --pascal`): smycka `( ';' ( <add> x )? )*` (podminka `inx < cnt`);
+vyber podle znacky i podle tridy (`TStructExpr` bez znacky ma vychozi hodnotu `fce` =
+`IdentExp` - `(x as T).y` padalo; v ostatnich jazycich tato chyba zustava).

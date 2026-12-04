@@ -83,17 +83,15 @@ elem_item <TElemItem> :
 
 /* structure constructor */
 
-struct_item <TStructSect> :
-   ( name:identifier ':' )?
+/* record constant: ( name: value; name: value ) */
+
+struct_item <TStructItem> :
+   name:identifier ':'
    value:expr ;
 
 struct_sect <TStructSect> :
    <add> struct_item
-   (
-     ',' <add> struct_item ( ',' <add> struct_item )*
-   |
-     ';' <add> struct_item ( ';' <add> struct_item )*
-   )? ;
+   ( ';' ( <add> struct_item )? )* ;
 
 /* factor */
 
@@ -117,7 +115,17 @@ nil_expr <TNilExpr:TExpr> :
    "nil" ;
 
 sub_expr <TStructExpr:TExpr> :
-   '(' value:expr ( ',' <add> expr )* ')' ;
+   '('
+   (
+      [ identifier ':' ] => fields:struct_sect
+   |
+      value:expr ( ',' <add> expr )*
+   )
+   ')' ;
+
+/* ^M - control character */
+ctrl_char_expr <TCtrlCharExpr:TExpr> :
+   '^' value:identifier ;
 
 not_expr <TNotExpr:TExpr> :
    "not" param:factor ;
@@ -132,16 +140,25 @@ adr_expr <TAdrExpr:TExpr> :
    '@' param:factor ;
 
 set_expr <TSetExpr:TExpr> :
-   '[' list:elem_sect ']' ;
+   '[' ( list:elem_sect )? ']' ;
 
 super_expr <TSuperExpr:TExpr> :
-   "inherited" name:identifier ;
+   "inherited" ( name:identifier )? ;
+
+/* directives read, write, default (keywords only in property declarations) used
+   as identifiers: write (x), read (f, c) - name from the enum (semantics: on_directive_expr) */
+directive_expr <TDirectiveExpr:TExpr, fce=DirectiveExp> :
+   ( "read" <set directive=ReadDirective> |
+     "write" <set directive=WriteDirective> |
+     "default" <set directive=DefaultDirective> )
+   <execute on_directive_expr> ;
 
 string_type_expr <TStringExpr:TExpr> :
    "string" "(" param:expr ")" ;
 
 variable <select TExpr> :
    ident_expr |
+   directive_expr |
    sub_expr |
    super_expr ;
 
@@ -164,7 +181,7 @@ index_expr <TIndexExpr:TExpr> :
 call_expr <TCallExpr:TExpr> :
    <store func:TExpr>
    '('
-   list:arg_list
+   ( list:arg_list )?
    ')'
    ;
 
@@ -193,6 +210,7 @@ factor <select TExpr> :
    plus_expr |
    minus_expr |
    adr_expr |
+   ctrl_char_expr |
    nil_expr |
    set_expr |
    [ "string" '(' ] => string_type_expr |
@@ -303,7 +321,7 @@ case_stat <TCaseStat:TStat> :
   "end" ;
 
 case_sect <TCaseSect> :
-  <add> case_item ( ';' <new_line> <add> case_item )*;
+  <add> case_item ( ';' <new_line> ( <add> case_item )? )*;
 
 case_item <TCaseItem> :
    sel_list:elem_sect
@@ -343,7 +361,7 @@ with_sect <TWithSect> :
   <add> with_item ( ',' <add> with_item )* ;
 
 with_item <TWithItem> :
-  expr:variable ;
+  expr:expr ;
 
 /* raise */
 
@@ -377,8 +395,7 @@ except_part <TExceptPart> :
 
 on_sect <TOnSect> :
   <add>  on_item
-  ( ';' <add> on_item )*
-  ( ';' <set semicolon=true> )? ;
+  ( ';' <set semicolon=true> ( <add> on_item <set semicolon=false> )? )* ;
 
 on_item <TOnItem> :
   "on"
@@ -478,10 +495,14 @@ class_type <TClassType:TType> :
      ( ',' ifc_list:interface_sect )?
      ')'
    )?
-   <indent>
-   components:components_sect
-   <unindent>
-   "end"
+   (
+     /* without body: forward declaration "TX = class;" or "TX = class (TBase);" */
+     <indent>
+     components:components_sect
+     <unindent>
+     "end"
+     <set with_body=true>
+   )?
    <execute close_class>  ;
 
 interface_type <TInterfaceType:TType> :

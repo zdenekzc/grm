@@ -137,6 +137,11 @@ class CProduct (CodeOutput) :
            elif isinstance (item, Terminal) :
               if item.multiterminal_name != "" :
                  return self.actual_object + self.arrow + self.fieldItem (grammar, self.lastOwner (), item.variable) + self.unequal + self.quote ("")
+           elif isinstance (item, Ebnf) :
+              # ( ';' ( <add> item )? )* - condition of the nested optional part
+              cond = self.conditionFromExpression (grammar, item.expr)
+              if cond == "inx < cnt" :
+                 return cond
            elif isinstance (item, Assign) :
               value = item.value
               if value == "True" :
@@ -383,7 +388,12 @@ class CProduct (CodeOutput) :
           cond = cond + self.log_or
        rule_type = grammar.struct_dict [type_name]
        if rule_type.tag_name != "" :
-           cond = cond + self.pascal_paren (self.actual_object + self.arrow + self.fieldItem (grammar, type_name, rule_type.tag_name) + self.equal + self.enumItem (grammar, rule_type.tag_value))
+           tag_test = self.actual_object + self.arrow + self.fieldItem (grammar, type_name, rule_type.tag_name) + self.equal + self.enumItem (grammar, rule_type.tag_value)
+           if self.pascal :
+              # an object without its own tag (TStructExpr) has the default (first) tag value -
+              # the type must match too
+              tag_test = "(" + tag_test + ") and (" + self.actual_object + self.arrow + "conv_" + type_name + " <> nil)"
+           cond = cond + self.pascal_paren (tag_test)
        elif self.rust :
            # no grammar tag: compare the synthetic runtime type id that the
            # parser stores in the composed record (CParser.composeStructures)

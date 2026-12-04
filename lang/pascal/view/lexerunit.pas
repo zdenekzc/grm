@@ -9,7 +9,8 @@
       tree := p.parse_module;    // start rule
 
   Pascal lexical rules (as code/lexer.py with pascal = True):
-     comments in braces, (* *) and // (directives in braces are skipped as comments),
+     comments in braces, (* *) and //; conditional directives $IFDEF, $IFNDEF, $ELSE, $ENDIF,
+     $DEFINE, $UNDEF (FPC predefined, define ()), other directives are skipped as comments,
      identifiers are case-insensitive: tokenTxt in lower case,
      numbers 12, 1.5, 1e3, $FF; "1..5" - the number ends before "..",
      strings 'it''s' (tokenTxt with quotes as in the source, tokenVal decoded),
@@ -54,7 +55,13 @@ type
      prevOfs, prevLine, prevCol: integer;
      prevCh: char;
      marks: array of TLexerState;
+     defines: TStringList;    // {$DEFINE X}, predefined FPC
+     condActive: array of boolean;   // {$IFDEF} nesting: branch active
+     condTaken: array of boolean;    //                   some branch already active
      procedure nextCh;
+     function active: boolean;
+     procedure directive (const text: string);
+     procedure comment (directiveStart: boolean; closeCh: char; twoChars: boolean);
      function peekCh: char;   // character after inpCh
      procedure skipSpaces;
      procedure storeChar;
@@ -64,6 +71,8 @@ type
      tokenVal: string;        // literal value (strings without quotes, '' decoded)
      tokenLine, tokenCol: integer;
      constructor Create;
+     destructor Destroy; override;
+     procedure define (const name: string);
      procedure openString (const text: string);
      procedure openFile (const path: string);
      procedure error (const msg: string);
@@ -117,7 +126,93 @@ const
 constructor Lexer.Create;
 begin
   inherited Create;
+  defines := TStringList.Create;
+  defines.CaseSensitive := false;
+  define ('FPC');
   openString ('');
+end;
+
+destructor Lexer.Destroy;
+begin
+  defines.Free;
+  inherited Destroy;
+end;
+
+procedure Lexer.define (const name: string);
+begin
+  if defines.IndexOf (name) < 0 then defines.Add (name);
+end;
+
+function Lexer.active: boolean;
+var
+  i: integer;
+begin
+  result := true;
+  for i := 0 to High (condActive) do
+    if not condActive [i] then result := false;
+end;
+
+{ conditional compilation: $IFDEF, $IFNDEF, $ELSE, $ENDIF, $DEFINE, $UNDEF
+  (text = directive without the leading $); other directives are ignored }
+procedure Lexer.directive (const text: string);
+var
+  name, arg: string;
+  i, n: integer;
+begin
+  i := 1;
+  name := '';
+  while (i <= Length (text)) and (text [i] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) do
+  begin
+    name := name + UpCase (text [i]);
+    Inc (i);
+  end;
+  arg := Trim (Copy (text, i, Length (text)));
+  i := 1;
+  while (i <= Length (arg)) and (arg [i] in ['A'..'Z', 'a'..'z', '0'..'9', '_']) do Inc (i);
+  arg := Copy (arg, 1, i - 1);
+  n := Length (condActive);
+  if (name = 'IFDEF') or (name = 'IFNDEF') then
+  begin
+    SetLength (condActive, n + 1);
+    SetLength (condTaken, n + 1);
+    condActive [n] := (defines.IndexOf (arg) >= 0) = (name = 'IFDEF');
+    condTaken [n] := condActive [n];
+  end
+  else if name = 'ELSE' then
+  begin
+    if n = 0 then error ('$ELSE without $IFDEF');
+    condActive [n - 1] := not condTaken [n - 1];
+    condTaken [n - 1] := true;
+  end
+  else if name = 'ENDIF' then
+  begin
+    if n = 0 then error ('$ENDIF without $IFDEF');
+    SetLength (condActive, n - 1);
+    SetLength (condTaken, n - 1);
+  end
+  else if active then
+  begin
+    if name = 'DEFINE' then define (arg)
+    else if (name = 'UNDEF') and (defines.IndexOf (arg) >= 0) then defines.Delete (defines.IndexOf (arg));
+  end;
+end;
+
+{ comment after the opening brace or '(*' (twoChars: closing '*)'); a directive is processed }
+procedure Lexer.comment (directiveStart: boolean; closeCh: char; twoChars: boolean);
+var
+  text: string;
+begin
+  text := '';
+  while (inpCh <> #0) and not ((inpCh = closeCh) and (not twoChars or (peekCh = ')'))) do
+  begin
+    text := text + inpCh;
+    nextCh;
+  end;
+  if inpCh = #0 then error ('Unterminated comment');
+  nextCh;                    // skip the closing brace or '*'
+  if twoChars then nextCh;   // skip ')'
+  if directiveStart and (text <> '') and (text [1] = '$') then
+    directive (Copy (text, 2, Length (text)));
 end;
 
 procedure Lexer.openString (const text: string);
@@ -129,6 +224,8 @@ begin
   colNum := 0;
   fileInx := 0;
   SetLength (marks, 0);
+  SetLength (condActive, 0);
+  SetLength (condTaken, 0);
   tokenKind := startToken;
   tokenTxt := '';
   tokenVal := '';
@@ -228,21 +325,33 @@ begin
     else if inpCh = '{' then
     begin
       tokenLine := lineNum; tokenCol := colNum;
-      while (inpCh <> #0) and (inpCh <> '}') do nextCh;
-      if inpCh = #0 then error ('Unterminated comment');
-      nextCh; // skip '}'
+      nextCh; // skip the opening brace
+      comment (true, '}', false);
       again := true;
     end
     else if (inpCh = '(') and (peekCh = '*') then
     begin
       tokenLine := lineNum; tokenCol := colNum;
       nextCh; nextCh; // skip '(*'
-      while (inpCh <> #0) and not ((inpCh = '*') and (peekCh = ')')) do nextCh;
-      if inpCh = #0 then error ('Unterminated comment');
-      nextCh; nextCh; // skip '*)'
+      comment (true, '*', true);
+      again := true;
+    end
+    else if (inpCh <> #0) and not active then
+    begin
+      // inactive branch of $IFDEF: skip text (strings, comments and directives are recognized)
+      if inpCh = '''' then
+      begin
+        nextCh;
+        while not (inpCh in [#0, CR, LF, '''']) do nextCh;
+        if inpCh = '''' then nextCh;
+      end
+      else
+        nextCh;
       again := true;
     end;
   until not again;
+  if (inpCh = #0) and (Length (condActive) > 0) then
+    error ('Missing $ENDIF');
 end;
 
 { main scanner }
