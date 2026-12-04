@@ -72,15 +72,20 @@ impl View for TreeView {
             LeftTab::Classes => &shared.classes,
         };
 
-        // titulek v horní liště
-        let title = match shared.left {
-            LeftTab::Ast => " AST ",
-            LeftTab::Classes => " Classes ",
-        };
+        // hlavičky AST / Classes v horní liště — klikatelné jako záložky
         {
-            let title2 = title;
-            printer.with_color(title_style(focused), |p| {
-                p.print((2, 0), title2);
+            let (ast_style, cls_style) = match shared.left {
+                LeftTab::Ast => (title_style(focused), on_panel(look().fg_dim)),
+                LeftTab::Classes => (on_panel(look().fg_dim), title_style(focused)),
+            };
+            printer.with_color(ast_style, |p| {
+                p.print((2, 0), " AST ");
+            });
+            printer.with_color(frame_style(focused), |p| {
+                p.print((7, 0), "│");
+            });
+            printer.with_color(cls_style, |p| {
+                p.print((8, 0), " Classes ");
             });
         }
 
@@ -129,7 +134,7 @@ impl View for TreeView {
             let (icon, icon_style) = match r.icon {
                 Icon::Root => ("◆", on_panel(look().accent)),
                 Icon::Class => ("C", on_panel(look().warn)),
-                Icon::Func => ("ƒ", on_panel(look().accent)),
+                Icon::Func => (look().icon_func, on_panel(look().accent)),
                 Icon::Dot => ("•", on_panel(look().fg_dim)),
             };
             printer.with_color(icon_style, |p| {
@@ -212,9 +217,17 @@ impl View for TreeView {
                 position,
                 offset,
             } => {
-                // klik: vyber položku (=> Properties) — řádek 0 je rám
+                // klik: řádek 0 = hlavičky AST / Classes (přepnou panel),
+                // ostatní řádky vyberou položku (=> Properties)
+                let x = position.x.saturating_sub(offset.x);
                 let y = position.y.saturating_sub(offset.y);
-                if y >= 1 {
+                if y == 0 {
+                    if (2..7).contains(&x) {
+                        shared.set_left(TreeKind::Ast);
+                    } else if (8..17).contains(&x) {
+                        shared.set_left(TreeKind::Classes);
+                    }
+                } else {
                     let inx = self.first.load(Ordering::Relaxed) + y - 1;
                     if inx < n {
                         shared.tree_select(inx);

@@ -65,6 +65,8 @@ pub struct Look {
     pub title_focus: Color,
     // stín pod okny
     pub shadow: Color,
+    // ikona funkce ve stromu (TV ƒ, Zed jednoduchý puntík)
+    pub icon_func: &'static str,
     // zvýrazňování syntaxe v pořadí Syn::Text..Syn::Punct
     pub syn: [Color; 10],
 }
@@ -92,6 +94,7 @@ const fn zed_look() -> Look {
         title: rgb(0xabb2bf),
         title_focus: rgb(0x61afef),
         shadow: rgb(0x181a1f),
+        icon_func: "•",
         syn: [
             rgb(0xabb2bf), // Text
             rgb(0x5c6370), // Comment
@@ -130,6 +133,7 @@ const fn tvision_look() -> Look {
         title: CGA_WHITE,
         title_focus: CGA_YELLOW,
         shadow: CGA_DGRAY,
+        icon_func: "ƒ",
         syn: [
             CGA_WHITE,     // Text
             CGA_LGRAY,     // Comment

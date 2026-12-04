@@ -7,8 +7,10 @@
 
 #![allow(warnings)]
 
+use std::sync::Mutex;
+
 use cursive::direction::Direction;
-use cursive::event::{Event, EventResult, Key};
+use cursive::event::{Event, EventResult, Key, MouseButton, MouseEvent};
 use cursive::vec::Vec2;
 use cursive::view::{CannotFocus, View};
 use cursive::{Printer, Rect};
@@ -264,12 +266,15 @@ impl View for EditorView {
 pub struct TabsView {
     editor: EditorView,
     shared: SharedRef,
+    /// pozice názvů záložek v horní liště z posledního vykreslení
+    /// (start_x, délka, index záložky) — pro klik myší
+    tab_rects: Mutex<Vec<(usize, usize, usize)>>,
 }
 
 impl TabsView {
     pub fn new(shared: SharedRef) -> TabsView {
         let editor = EditorView::new(shared.clone());
-        TabsView { editor, shared }
+        TabsView { editor, shared, tab_rects: Mutex::new(Vec::new()) }
     }
 }
 
@@ -302,10 +307,12 @@ impl View for TabsView {
             p.print((w - 1, h - 1), "╝");
         });
 
-        // názvy záložek v horní liště (aktivní zvýrazněná)
+        // názvy záložek v horní liště (aktivní zvýrazněna, klikatelné)
         {
             let shared = self.shared.borrow();
             let mut x = 3usize;
+            let mut rects = self.tab_rects.lock().unwrap();
+            rects.clear();
             for (i, tab) in shared.tabs.iter().enumerate() {
                 let title = if tab.modified {
                     format!(" {}{} * ", i + 1, tab.title)
@@ -326,6 +333,7 @@ impl View for TabsView {
                 printer.with_color(style, |p| {
                     p.print((xx, 0), &title);
                 });
+                rects.push((x, len, i));
                 x += len + 1;
             }
         }
@@ -336,6 +344,28 @@ impl View for TabsView {
     }
 
     fn on_event(&mut self, event: Event) -> EventResult {
+        // klik do horní lišty přepne záložku
+        if let Event::Mouse {
+            event: MouseEvent::Press(MouseButton::Left),
+            position,
+            offset,
+        } = event
+        {
+            let y = position.y.saturating_sub(offset.y);
+            let x = position.x.saturating_sub(offset.x);
+            if y == 0 {
+                let hit = self.tab_rects.lock().unwrap().iter().find_map(
+                    |(sx, len, inx)| {
+                        (*sx..sx + *len).contains(&x).then_some(*inx)
+                    },
+                );
+                if let Some(inx) = hit {
+                    self.shared.borrow_mut().current = inx;
+                    return EventResult::Consumed(None);
+                }
+            }
+            return EventResult::Ignored;
+        }
         self.editor.on_event(event)
     }
 

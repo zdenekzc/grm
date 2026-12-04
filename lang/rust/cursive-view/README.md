@@ -13,7 +13,8 @@ Výchozí je **Zed** (One Dark, jako textový rust-view); nový vzhled
 (inspirace viz [článek o cursive](https://cafbit.com/post/cursive_writing_terminal_applications_in_rust/),
 sám článek se stylem nezabývá):
 
-- modrá plocha (`#0000AA`), okna s dvojitým cyan rámem (`╔═╗`),
+- modrá plocha (`#0000AA`), okna s dvojitým cyan rámem (`╔═╗`), funkce
+  ve stromu se značí `ƒ` (v Zed vzhledu jednotně puntík),
 - titulek aktivního okna žlutý, neaktivního bílý, rámy se podle fokusu
   zesvětlí,
 - šedý stavový řádek (`#AAAAAA`) s černým textem a červenými klávesami,
@@ -22,9 +23,7 @@ sám článek se stylem nezabývá):
 - menu nahoře (`File View Run Help`, otevře se **F10** nebo kliknutím),
 - stíny pod dialogy (`theme.shadow`).
 
-Přepnutí: `cursive-view --tv`. Pozn.: v terminálech, které posílají
-Ctrl+číslice starým kódováním, dorazí Ctrl-1 jako byte `Ctrl-Q` (quit) —
-TV look je tedy hlavně pro moderní terminály (kitty/CSI-u).
+Přepnutí: `cursive-view --tv`.
 
 Barvy jsou v `src/theme.rs` ve struktuře `Look` (dvě instance, přepíná
 `set_look ()`); views kreslí přes přístupové funkce (`on ()`,
@@ -57,7 +56,7 @@ zdroje).
 | klávesa | akce |
 | --- | --- |
 | `F10` | otevřít menubar (File / View / Run / Help) |
-| `Ctrl-1` / `Ctrl-2` | Classes / AST v levém panelu (nezáleží na fokusu) |
+| `Ctrl-A` / `Ctrl-C` | AST / Classes v levém panelu (nezáleží na fokusu) |
 | `Ctrl-P` | paleta příkazů (Open, Parse, Save, Go to Line, …) |
 | `Ctrl-O` | otevřít soubor (cesta vůči kořeni projektu) |
 | `Ctrl-R` | parsovat aktuální zdroj (AST + Parser output) |
@@ -67,7 +66,7 @@ zdroje).
 | `Tab` | fokus editor → strom → properties → editor |
 | `↑ ↓`, `PgUp/PgDn`, `Home/End` | pohyb kurzoru / výběru |
 | `Enter` | ve stromu skok na `src_line` uzlu |
-| klik myší | ve stromu vybere položku (zobrazí Properties), kolečko posouvá |
+| klik myší | ve stromu vybere položku (zobrazí Properties), kolečko posouvá; hlavičky AST/Classes a názvy záložek v rámu okna jsou také klikatelné |
 | `Space` | ve stromu rozbalit/sbalit |
 | `← →` | ve stromu sbalit (na rodiče) / rozbalit |
 | `Ctrl-Q` | konec |

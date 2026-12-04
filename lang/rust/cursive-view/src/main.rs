@@ -164,7 +164,8 @@ fn help_dialog(siv: &mut Cursive) {
         text.push_str(&format!("  {:<12} {}\n", cmd_key(*c), cmd_name(*c)));
     }
     text.push_str("\n  Tab          focus editor → tree → properties\n");
-    text.push_str("  1 / 2        Classes / AST in the left panel\n");
+    text.push_str("  Ctrl-A / Ctrl-C   AST / Classes in the left panel\n");
+    text.push_str("  click        tab headers and tree items are clickable\n");
     text.push_str("  arrows, PgUp/PgDn  cursor / selection\n");
     text.push_str("  Enter (tree) jump to src_line of the node\n");
     text.push_str("  Space (tree) expand / collapse\n");
@@ -286,8 +287,8 @@ fn main() {
         let s10 = shared.clone();
         siv.menubar()
             .add_subtree("View", menu::Tree::new()
-                .leaf("AST          2", move |siv| show_left(siv, &s3, LeftTab::Ast))
-                .leaf("Classes      1", move |siv| show_left(siv, &s4, LeftTab::Classes))
+                .leaf("AST     Ctrl-A", move |siv| show_left(siv, &s3, LeftTab::Ast))
+                .leaf("Classes Ctrl-C", move |siv| show_left(siv, &s4, LeftTab::Classes))
                 .delimiter()
                 .leaf("Toggle Properties", move |siv| toggle_props(siv, &s5))
                 .leaf("Next Tab     Ctrl-T", move |siv| next_tab(siv, &s6))
@@ -325,14 +326,14 @@ fn main() {
     let s = shared.clone();
     siv.add_global_callback(Event::Key(Key::F1), move |siv| help_dialog(siv));
 
-    // Ctrl-1 / Ctrl-2: Classes / AST v levém panelu (nezáleží na fokusu)
+    // Ctrl-A / Ctrl-C: AST / Classes v levém panelu (nezáleží na fokusu)
     let s = shared.clone();
-    siv.add_global_callback(Event::CtrlChar('1'), move |siv| {
-        show_left(siv, &s, LeftTab::Classes)
+    siv.add_global_callback(Event::CtrlChar('a'), move |siv| {
+        show_left(siv, &s, LeftTab::Ast)
     });
     let s = shared.clone();
-    siv.add_global_callback(Event::CtrlChar('2'), move |siv| {
-        show_left(siv, &s, LeftTab::Ast)
+    siv.add_global_callback(Event::CtrlChar('c'), move |siv| {
+        show_left(siv, &s, LeftTab::Classes)
     });
 
     // Tab přepíná fokus uvnitř views (editor → tree → props → editor)

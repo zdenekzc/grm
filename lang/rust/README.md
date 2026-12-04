@@ -66,7 +66,8 @@ Vala (referenční C-like backend).
   **Turbo Vision** (modrá plocha, dvojité cyan rámy, žluté titulky,
   šedý stavový řádek, F10 menubar, stíny dialogů) — přepíná se
   `--tv`, výchozí je Zed paleta; blokový kurzor v editoru, klik myší
-  ve stromu a `Ctrl-1`/`Ctrl-2` pro Classes/AST. Build: `cd
+  ve stromu i na hlavičky záložek a `Ctrl-A`/`Ctrl-C` pro AST/Classes.
+  Build: `cd
   lang/rust/cursive-view && make` (první build stáhne crate z crates.io);
   ovládání je v `cursive-view/README.md`.
 - Rust enumy mají navíc `Debug` (potřebuje je `properties ()` ve

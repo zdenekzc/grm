@@ -717,6 +717,14 @@ impl Shared {
         self.tree_ref().rows.len()
     }
 
+    pub fn set_left(&mut self, kind: TreeKind) {
+        self.left = match kind {
+            TreeKind::Ast => LeftTab::Ast,
+            TreeKind::Classes => LeftTab::Classes,
+        };
+        self.update_props(kind);
+    }
+
     pub fn tree_select(&mut self, inx: usize) {
         let tree = self.tree_mut();
         if inx < tree.rows.len() {
