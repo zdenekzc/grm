@@ -15,8 +15,8 @@ sám článek se stylem nezabývá):
 
 - barvy jako **Midnight Commander v Tango terminálu**: panelová modř
   `#3465a4`, desktop `#204a87`, teal lišty a výběr `#06989a` s černým
-  textem, rámečky světle šedé `#d3d7cf`; funkce ve stromu se značí `ƒ`
-  (v Zed vzhledu jednotně puntík),
+  textem, rámečky světle šedé `#d3d7cf`; stromové ikony jsou jednotně
+  puntíky (třída/funkce/ostatní se liší jen barvou),
 - titulek aktivního okna žlutý (`#fce94f`), rámy se podle fokusu
   zesvětlí na bílou,
 - teal stavový řádek s tmavě modrými klávesami,

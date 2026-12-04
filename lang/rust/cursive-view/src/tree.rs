@@ -133,7 +133,7 @@ impl View for TreeView {
             // ikona
             let (icon, icon_style) = match r.icon {
                 Icon::Root => ("◆", on_panel(look().accent)),
-                Icon::Class => ("C", on_panel(look().warn)),
+                Icon::Class => ("•", on_panel(look().fg_dim)),
                 Icon::Func => (look().icon_func, on_panel(look().accent)),
                 Icon::Dot => ("•", on_panel(look().fg_dim)),
             };

@@ -138,7 +138,7 @@ const fn tvision_look() -> Look {
         title: rgb(0xd3d7cf),
         title_focus: rgb(0xfce94f),
         shadow: rgb(0x555753),
-        icon_func: "ƒ",
+        icon_func: "•",
         syn: [
             rgb(0xd3d7cf), // Text
             rgb(0xa8b2c0), // Comment

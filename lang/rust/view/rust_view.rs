@@ -127,7 +127,7 @@ const fn tvision_look() -> Look {
         status_bg: (0x06, 0x98, 0x9a),
         status_fg: (0x2e, 0x34, 0x36),
         status_key: (0x20, 0x4a, 0x87),
-        icon_func: "ƒ",
+        icon_func: "•",
         syn: [
             (0xd3, 0xd7, 0xcf), // Text
             (0xa8, 0xb2, 0xc0), // Comment
@@ -2508,7 +2508,7 @@ impl App {
             xx += 2;
             let (glyph, color) = match item.icon {
                 Icon::Root => ("◈", accent()),
-                Icon::Class => ("◆", orange()),
+                Icon::Class => ("•", fg_dim()),
                 Icon::Func => (look().icon_func, accent()),
                 Icon::Dot => ("·", fg_dim()),
             };
