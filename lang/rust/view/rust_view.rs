@@ -25,6 +25,7 @@ use std::os::raw::{c_int, c_ulong, c_void};
 use std::panic::{self, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -36,23 +37,141 @@ use view_introspect::*;
 
 type Rgb = (u8, u8, u8);
 
-const BG        : Rgb = (0x28, 0x2c, 0x34);
-const BG_PANEL  : Rgb = (0x21, 0x25, 0x2b);
-const BG_TOP    : Rgb = (0x1b, 0x1e, 0x24);
-const BG_SEL    : Rgb = (0x3e, 0x44, 0x51);
-const BG_LINE   : Rgb = (0x2c, 0x31, 0x3a);
-const BG_CURSOR : Rgb = (0x52, 0x8b, 0xff);
-const BORDER    : Rgb = (0x18, 0x1a, 0x1f);
-const FG        : Rgb = (0xab, 0xb2, 0xbf);
-const FG_DIM    : Rgb = (0x5c, 0x63, 0x70);
-const FG_MUTED  : Rgb = (0x7f, 0x84, 0x8e);
-const ACCENT    : Rgb = (0x61, 0xaf, 0xef);
-const GREEN     : Rgb = (0x98, 0xc3, 0x79);
-const ORANGE    : Rgb = (0xd1, 0x9a, 0x66);
-const PURPLE    : Rgb = (0xc6, 0x78, 0xdd);
-const CYAN      : Rgb = (0x56, 0xb6, 0xc2);
-const RED       : Rgb = (0xe0, 0x6c, 0x75);
-const YELLOW    : Rgb = (0xe5, 0xc0, 0x7b);
+// dva vzhledy (stejné palety jako cursive-view): Zed (výchozí) a
+// TVision (--tv) — klasická paleta Turbo Vision / Borland IDE
+pub struct Look {
+    pub bg: Rgb,
+    pub bg_panel: Rgb,
+    pub bg_top: Rgb,
+    pub bg_sel: Rgb,
+    pub bg_line: Rgb,
+    pub bg_cursor: Rgb,
+    pub border: Rgb,
+    pub fg: Rgb,
+    pub fg_dim: Rgb,
+    pub fg_muted: Rgb,
+    pub accent: Rgb,
+    pub green: Rgb,
+    pub orange: Rgb,
+    pub purple: Rgb,
+    pub cyan: Rgb,
+    pub red: Rgb,
+    pub yellow: Rgb,
+    pub status_bg: Rgb,
+    pub status_fg: Rgb,
+    pub status_key: Rgb,
+    pub icon_func: &'static str,
+    pub syn: [Rgb; 10],
+}
+
+const fn zed_look() -> Look {
+    Look {
+        bg: (0x28, 0x2c, 0x34),
+        bg_panel: (0x21, 0x25, 0x2b),
+        bg_top: (0x1b, 0x1e, 0x24),
+        bg_sel: (0x3e, 0x44, 0x51),
+        bg_line: (0x2c, 0x31, 0x3a),
+        bg_cursor: (0x52, 0x8b, 0xff),
+        border: (0x18, 0x1a, 0x1f),
+        fg: (0xab, 0xb2, 0xbf),
+        fg_dim: (0x5c, 0x63, 0x70),
+        fg_muted: (0x7f, 0x84, 0x8e),
+        accent: (0x61, 0xaf, 0xef),
+        green: (0x98, 0xc3, 0x79),
+        orange: (0xd1, 0x9a, 0x66),
+        purple: (0xc6, 0x78, 0xdd),
+        cyan: (0x56, 0xb6, 0xc2),
+        red: (0xe0, 0x6c, 0x75),
+        yellow: (0xe5, 0xc0, 0x7b),
+        status_bg: (0x21, 0x25, 0x2b),
+        status_fg: (0x98, 0xc3, 0x79),
+        status_key: (0x98, 0xc3, 0x79),
+        icon_func: "•",
+        syn: [
+            (0xab, 0xb2, 0xbf), // Text
+            (0x5c, 0x63, 0x70), // Comment
+            (0xc6, 0x78, 0xdd), // Keyword
+            (0xe5, 0xc0, 0x7b), // Type
+            (0x98, 0xc3, 0x79), // Str
+            (0xd1, 0x9a, 0x66), // Num
+            (0x56, 0xb6, 0xc2), // Preproc
+            (0x61, 0xaf, 0xef), // Func
+            (0x56, 0xb6, 0xc2), // Op
+            (0x7f, 0x84, 0x8e), // Punct
+        ],
+    }
+}
+
+const fn tvision_look() -> Look {
+    // CGA barvy (autentická TV paleta)
+    Look {
+        bg: (0x00, 0x00, 0xaa),
+        bg_panel: (0x00, 0x00, 0xaa),
+        bg_top: (0x00, 0x00, 0x55),
+        bg_sel: (0x55, 0xff, 0xff),
+        bg_line: (0x00, 0x00, 0xcc),
+        bg_cursor: (0x55, 0xff, 0xff),
+        border: (0x00, 0x00, 0x55),
+        fg: (0xff, 0xff, 0xff),
+        fg_dim: (0xaa, 0xaa, 0xaa),
+        fg_muted: (0xaa, 0xaa, 0xaa),
+        accent: (0x55, 0xff, 0xff),
+        green: (0x55, 0xff, 0x55),
+        orange: (0xff, 0xff, 0x55),
+        purple: (0xff, 0x55, 0xff),
+        cyan: (0x00, 0xaa, 0xaa),
+        red: (0xff, 0x55, 0x55),
+        yellow: (0xff, 0xff, 0x55),
+        status_bg: (0xaa, 0xaa, 0xaa),
+        status_fg: (0x00, 0x00, 0x00),
+        status_key: (0xff, 0x55, 0x55),
+        icon_func: "ƒ",
+        syn: [
+            (0xff, 0xff, 0xff), // Text
+            (0xaa, 0xaa, 0xaa), // Comment
+            (0xff, 0xff, 0x55), // Keyword
+            (0x55, 0xff, 0xff), // Type
+            (0xff, 0x55, 0x55), // Str
+            (0x55, 0xff, 0x55), // Num
+            (0xff, 0x55, 0xff), // Preproc
+            (0x55, 0xff, 0xff), // Func
+            (0x00, 0xaa, 0xaa), // Op
+            (0xaa, 0xaa, 0xaa), // Punct
+        ],
+    }
+}
+
+static LOOKS : [Look; 2] = [zed_look(), tvision_look()];
+static LOOK_INX : AtomicUsize = AtomicUsize::new(0);
+const LOOK_ZED : usize = 0;
+const LOOK_TV : usize = 1;
+
+fn set_look(inx: usize) {
+    LOOK_INX.store(inx.min(LOOKS.len() - 1), Ordering::Relaxed);
+}
+
+fn look() -> &'static Look {
+    &LOOKS[LOOK_INX.load(Ordering::Relaxed).min(LOOKS.len() - 1)]
+}
+
+fn bg() -> Rgb { look().bg }
+fn bg_panel() -> Rgb { look().bg_panel }
+fn bg_top() -> Rgb { look().bg_top }
+fn bg_sel() -> Rgb { look().bg_sel }
+fn bg_line() -> Rgb { look().bg_line }
+fn bg_cursor() -> Rgb { look().bg_cursor }
+fn border() -> Rgb { look().border }
+fn fg() -> Rgb { look().fg }
+fn fg_dim() -> Rgb { look().fg_dim }
+fn fg_muted() -> Rgb { look().fg_muted }
+fn accent() -> Rgb { look().accent }
+fn green() -> Rgb { look().green }
+fn orange() -> Rgb { look().orange }
+fn purple() -> Rgb { look().purple }
+fn cyan() -> Rgb { look().cyan }
+fn red() -> Rgb { look().red }
+fn yellow() -> Rgb { look().yellow }
+fn sel_fg() -> Rgb { if LOOK_INX.load(Ordering::Relaxed) == LOOK_TV { (0x00, 0x00, 0xaa) } else { look().fg } }
 
 #[derive(Clone, Copy, PartialEq)]
 struct Sty {
@@ -71,8 +190,8 @@ impl Sty {
     fn fg(mut self, fg: Rgb) -> Sty { self.fg = fg; self }
 }
 
-fn on(fg: Rgb) -> Sty { Sty::new(fg, BG) }
-fn on_panel(fg: Rgb) -> Sty { Sty::new(fg, BG_PANEL) }
+fn on(fg: Rgb) -> Sty { Sty::new(fg, bg()) }
+fn on_panel(fg: Rgb) -> Sty { Sty::new(fg, bg_panel()) }
 
 // ---------------------------------------------------------------------------
 // nízkoúrovňový terminál
@@ -141,14 +260,14 @@ impl RawTerm {
             .map(|s| s.trim().to_string())
             .unwrap_or_default();
         let _ = Command::new("stty").args(["raw", "-echo"]).status();
-        tty_write("\x1b[?1049h\x1b[?25l\x1b[2J\x1b[H");
+        tty_write("\x1b[?1049h\x1b[?25l\x1b[?1006h\x1b[?1000h\x1b[2J\x1b[H");
         RawTerm { saved }
     }
 }
 
 impl Drop for RawTerm {
     fn drop(&mut self) {
-        tty_write("\x1b[?25h\x1b[?1049l\x1b[0m");
+        tty_write("\x1b[?1000l\x1b[?1006l\x1b[?25h\x1b[?1049l\x1b[0m");
         if !self.saved.is_empty() {
             let mut cmd = Command::new("stty");
             for part in self.saved.split_whitespace() {
@@ -198,6 +317,7 @@ enum Key {
     BackTab,
     Esc,
     F(u8),
+    Mouse { btn: u8, x: usize, y: usize, release: bool },
     Unknown,
 }
 
@@ -290,6 +410,22 @@ fn read_key() -> Key {
 }
 
 fn parse_csi(seq: &[u8]) -> Option<Key> {
+    // SGR myš: ESC [ < b ; x ; y M/m  (x, y od 1; b: 0 levé, 64/69 kolečko)
+    if seq.first() == Some(&b'<') {
+        let text = String::from_utf8_lossy(seq);
+        let text = &text[1..text.len() - 1];
+        let release = seq.last() == Some(&b'm');
+        let mut it = text.split(';');
+        let btn = it.next()?.parse::<u16>().ok()?;
+        let x = it.next()?.parse::<usize>().ok()?.saturating_sub(1);
+        let y = it.next()?.parse::<usize>().ok()?.saturating_sub(1);
+        if btn & 32 != 0 {
+            return None;   // motion eventy ignorujeme
+        }
+        return Some(Key::Mouse {
+            btn: (btn & 0xff) as u8, x, y, release,
+        });
+    }
     let last = *seq.last()?;
     match last {
         b'A' => Some(Key::Up),
@@ -1104,6 +1240,7 @@ enum LeftTab {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Cmd {
+    Palette,
     Open,
     Parse,
     Save,
@@ -1125,6 +1262,7 @@ const CMDS : &[Cmd] = &[
 
 fn cmd_name(c : Cmd) -> &'static str {
     match c {
+        Cmd::Palette => "Command Palette",
         Cmd::Open => "Open File…",
         Cmd::Parse => "Parse C--",
         Cmd::Save => "Save",
@@ -1141,11 +1279,12 @@ fn cmd_name(c : Cmd) -> &'static str {
 
 fn cmd_key(c : Cmd) -> &'static str {
     match c {
+        Cmd::Palette => "^P",
         Cmd::Open => "^O",
         Cmd::Parse => "^R",
         Cmd::Save => "^S",
-        Cmd::ShowAst => "2",
-        Cmd::ShowClasses => "1",
+        Cmd::ShowAst => "^A",
+        Cmd::ShowClasses => "^C",
         Cmd::ToggleProps => "",
         Cmd::NextTab => "^T",
         Cmd::CloseTab => "^W",
@@ -1204,6 +1343,9 @@ struct App {
     message: Option<(String, Instant)>,
     show_props: bool,
     quit: bool,
+    // klikací zóny z posledního vykreslení: (od, do, ...)
+    tab_rects: Vec<(usize, usize, usize)>,      // záložky v tab baru
+    hint_rects: Vec<(usize, usize, Cmd)>,       // hints na stavovém řádku
 }
 
 impl App {
@@ -1225,6 +1367,8 @@ impl App {
             message: None,
             show_props: true,
             quit: false,
+            tab_rects: Vec::new(),
+            hint_rects: Vec::new(),
         }
     }
 
@@ -1463,6 +1607,12 @@ impl App {
 
     fn run_cmd(&mut self, cmd: Cmd) {
         match cmd {
+            Cmd::Palette => {
+                self.overlay = Overlay::Palette(Palette {
+                    input: String::new(),
+                    selected: 0,
+                });
+            }
             Cmd::Open => {
                 self.overlay = Overlay::Prompt(Prompt {
                     label: "Open file (relative to project root)".to_string(),
@@ -1741,10 +1891,100 @@ impl App {
         }
     }
 
+    fn handle_mouse(&mut self, btn: u8, x: usize, y: usize, release: bool) {
+        if release || !matches!(self.overlay, Overlay::None) {
+            return;
+        }
+        let (w, h) = term_size();
+        if w < 30 || h < 8 {
+            return;
+        }
+        let (left_w, right_w, _center_w, _body_h) = layout(w, h, self.show_props);
+        let status_y = h - 1;
+        let body_y = 3;
+
+        // kolečko: posun výběru ve stromu (64 nahoru, 65 dolů)
+        if btn == 64 || btn == 65 {
+            for _ in 0..3 {
+                if btn == 64 {
+                    self.tree_up();
+                } else {
+                    self.tree_down();
+                }
+            }
+            return;
+        }
+
+        // tab bar (řádek 1): klik na název záložky ji přepne
+        if y == 1 {
+            for (x0, x1, inx) in self.tab_rects.clone() {
+                if x >= x0 && x < x1 {
+                    self.select_tab(inx);
+                    return;
+                }
+            }
+            return;
+        }
+        // hlavičky panelů (řádek 2): CLASSES / AST přepnou panel,
+        // klik do hlavičky editoru/properties nastaví fokus
+        if y == 2 {
+            if x >= 1 && x < 10 {
+                self.left = LeftTab::Classes;
+                self.update_props(TreeKind::Classes);
+                return;
+            }
+            if x >= 11 && x < 16 {
+                self.left = LeftTab::Ast;
+                self.update_props(TreeKind::Ast);
+                return;
+            }
+            if right_w > 0 && x >= w.saturating_sub(right_w) {
+                self.focus = Focus::Props;
+                return;
+            }
+            if x >= left_w + 1 {
+                self.focus = Focus::Editor;
+            }
+            return;
+        }
+        // tělo stromu: klik vybere položku (=> Properties)
+        if y >= body_y && y < status_y && x < left_w {
+            let tree = self.tree();
+            if !tree.rows.is_empty() {
+                let inx = tree.scroll + (y - body_y);
+                if inx < tree.rows.len() {
+                    self.tree_mut().selected = inx;
+                    let kind = self.left_kind();
+                    self.update_props(kind);
+                }
+            }
+            return;
+        }
+        // stavový řádek: klik na hint spustí příkaz
+        if y == status_y {
+            for (x0, x1, cmd) in self.hint_rects.clone() {
+                if x >= x0 && x < x1 {
+                    self.run_cmd(cmd);
+                    return;
+                }
+            }
+        }
+    }
+
     fn handle_key(&mut self, key: Key) {
         // globální klávesy
         match key {
-            Key::Ctrl('Q') | Key::Ctrl('C') => { self.quit = true; return; }
+            Key::Ctrl('Q') => { self.quit = true; return; }
+            Key::Ctrl('A') => {
+                self.left = LeftTab::Ast;
+                self.update_props(TreeKind::Ast);
+                return;
+            }
+            Key::Ctrl('C') => {
+                self.left = LeftTab::Classes;
+                self.update_props(TreeKind::Classes);
+                return;
+            }
             Key::F(1) => { self.overlay = Overlay::Help; return; }
             Key::F(5) => { self.do_parse(); return; }
             Key::Ctrl('P') => {
@@ -1860,8 +2100,6 @@ impl App {
             }
             Key::Char(' ') => self.toggle_row(),
             Key::Enter => self.tree_activate(),
-            Key::Char('1') => { self.left = LeftTab::Classes; self.update_props(TreeKind::Classes); }
-            Key::Char('2') => { self.left = LeftTab::Ast; self.update_props(TreeKind::Ast); }
             Key::Char('?') => self.overlay = Overlay::Help,
             _ => {}
         }
@@ -1944,14 +2182,14 @@ impl App {
         }
         self.ensure_visible(w, h);
 
-        let mut c = Canvas::new(w, h, on(BG));
+        let mut c = Canvas::new(w, h, on(bg()));
         let (left_w, right_w, center_w, body_h) = layout(w, h, self.show_props);
         let status_y = h - 1;
         let body_y = 3;
 
         // top bar
-        c.fill(0, 0, w, 1, Sty::new(FG, BG_TOP));
-        c.put(0, 0, " rust-view", Sty::new(ACCENT, BG_TOP).bold());
+        c.fill(0, 0, w, 1, Sty::new(fg(), bg_top()));
+        c.put(0, 0, " rust-view", Sty::new(accent(), bg_top()).bold());
         let title = {
             let tab = self.current();
             match &tab.path {
@@ -1961,12 +2199,13 @@ impl App {
                 None => tab.title.clone(),
             }
         };
-        c.put(11, 0, "›", on(BG_TOP).fg(FG_DIM));
-        c.put_fit(13, 0, w.saturating_sub(30), &title, on(BG_TOP).fg(FG_MUTED));
-        c.put(w.saturating_sub(18), 0, "C--  ·  cmm.g", on(BG_TOP).fg(FG_DIM));
+        c.put(11, 0, "›", on(bg_top()).fg(fg_dim()));
+        c.put_fit(13, 0, w.saturating_sub(30), &title, on(bg_top()).fg(fg_muted()));
+        c.put(w.saturating_sub(18), 0, "C--  ·  cmm.g", on(bg_top()).fg(fg_dim()));
 
         // tab bar
-        c.fill(0, 1, w, 1, Sty::new(FG_DIM, BG_TOP));
+        self.tab_rects.clear();
+        c.fill(0, 1, w, 1, Sty::new(fg_dim(), bg_top()));
         let mut x = 1;
         for (inx, tab) in self.tabs.iter().enumerate() {
             if x >= w {
@@ -1976,24 +2215,25 @@ impl App {
             let dot = if tab.modified { " ●" } else { "" };
             let label = format!(" {}{} ", tab.title, dot);
             let st = if active {
-                Sty::new(FG, BG).bold()
+                Sty::new(fg(), bg()).bold()
             } else {
-                Sty::new(FG_DIM, BG_TOP)
+                Sty::new(fg_dim(), bg_top())
             };
             c.put_fit(x, 1, w.saturating_sub(x), &label, st);
+            self.tab_rects.push((x, x + label.chars().count(), inx));
             x += label.chars().count() + 1;
         }
 
         // panely
-        c.fill(0, 2, left_w, status_y - 2, on_panel(BG_PANEL));
+        c.fill(0, 2, left_w, status_y - 2, on_panel(bg_panel()));
         if right_w > 0 {
             let rx = w - right_w;
-            c.fill(rx, 2, right_w, status_y - 2, on_panel(BG_PANEL));
-            c.fill(rx - 1, 2, 1, status_y - 2, Sty::new(BORDER, BORDER));
+            c.fill(rx, 2, right_w, status_y - 2, on_panel(bg_panel()));
+            c.fill(rx - 1, 2, 1, status_y - 2, Sty::new(border(), border()));
         }
         let cx = left_w + 1;
-        c.fill(cx, 2, center_w, status_y - 2, on(BG));
-        c.fill(left_w, 2, 1, status_y - 2, Sty::new(BORDER, BORDER));
+        c.fill(cx, 2, center_w, status_y - 2, on(bg()));
+        c.fill(left_w, 2, 1, status_y - 2, Sty::new(border(), border()));
 
         // levý panel: přepínač Classes/AST
         let classes_active = self.left == LeftTab::Classes;
@@ -2001,36 +2241,36 @@ impl App {
         let focus_tree = self.focus == Focus::Tree;
         let tab_st = |active: bool| {
             if active {
-                on_panel(ACCENT).bold()
+                on_panel(accent()).bold()
             } else {
-                on_panel(FG_DIM)
+                on_panel(fg_dim())
             }
         };
         c.put(1, 2, " CLASSES ", tab_st(classes_active));
         c.put(11, 2, " AST ", tab_st(ast_active));
         if focus_tree {
-            c.put(0, 2, "▍", on_panel(ACCENT));
+            c.put(0, 2, "▍", on_panel(accent()));
         }
 
         // pravý panel header
         if right_w > 0 {
             let rx = w - right_w;
-            c.put(rx + 1, 2, "PROPERTIES", on_panel(if self.focus == Focus::Props { ACCENT } else { FG_DIM }));
+            c.put(rx + 1, 2, "PROPERTIES", on_panel(if self.focus == Focus::Props { accent() } else { fg_dim() }));
             if !self.prop_title.is_empty() {
                 let avail = right_w.saturating_sub(13);
-                c.put_fit(rx + 13, 2, avail, &self.prop_title, on_panel(FG_MUTED));
+                c.put_fit(rx + 13, 2, avail, &self.prop_title, on_panel(fg_muted()));
             }
             if self.focus == Focus::Props {
-                c.put(rx, 2, "▍", on_panel(ACCENT));
+                c.put(rx, 2, "▍", on_panel(accent()));
             }
         }
 
         // editor header
         {
             let tab = self.current();
-            let st = on(if self.focus == Focus::Editor { ACCENT } else { FG_MUTED });
+            let st = on(if self.focus == Focus::Editor { accent() } else { fg_muted() });
             if self.focus == Focus::Editor {
-                c.put(cx, 2, "▍", on(ACCENT));
+                c.put(cx, 2, "▍", on(accent()));
             }
             let label = if tab.readonly {
                 format!("{}  (read-only)", tab.title)
@@ -2044,7 +2284,7 @@ impl App {
                 Syntax::Text => "text",
             };
             c.put_fit(cx + center_w.saturating_sub(right.len() + 1), 2, right.len(), right,
-                      on(FG_DIM));
+                      on(fg_dim()));
         }
 
         // tělo editoru
@@ -2057,39 +2297,75 @@ impl App {
             self.draw_props(&mut c, rx, body_y, right_w, body_h);
         }
 
-        // status bar
-        c.fill(0, status_y, w, 1, Sty::new(FG_MUTED, BG_TOP));
-        let focus_name = match self.focus {
-            Focus::Editor => "EDIT",
-            Focus::Tree => "TREE",
-            Focus::Props => "PROPS",
+        // status bar: focus, klikatelné hints (jako TV), zpráva, pozice
+        let l = look();
+        let st_bg = if LOOK_INX.load(Ordering::Relaxed) == LOOK_TV {
+            l.status_bg
+        } else {
+            bg_top()
         };
-        c.put(1, status_y, focus_name, on(BG_TOP).fg(ACCENT).bold());
-        let mut sx = 7;
+        c.fill(0, status_y, w, 1, Sty::new(l.status_fg, st_bg));
+        self.hint_rects.clear();
+        let focus_name = match self.focus {
+            Focus::Editor => " EDIT ",
+            Focus::Tree => " TREE ",
+            Focus::Props => " PROPS",
+        };
+        c.put(0, status_y, focus_name,
+              Sty::new(if LOOK_INX.load(Ordering::Relaxed) == LOOK_TV {
+                  l.status_key
+              } else {
+                  accent()
+              }, st_bg).bold());
+        let hints : &[(&str, &str, Cmd)] = &[
+            ("^O", "Open", Cmd::Open),
+            ("^R", "Parse", Cmd::Parse),
+            ("^S", "Save", Cmd::Save),
+            ("^A", "AST", Cmd::ShowAst),
+            ("^C", "Classes", Cmd::ShowClasses),
+            ("^P", "Palette", Cmd::Palette),
+            ("F1", "Help", Cmd::Help),
+            ("^Q", "Quit", Cmd::Quit),
+        ];
+        let mut sx = 8;
+        for (key, label, cmd) in hints.iter() {
+            let klen = key.chars().count();
+            let llen = label.chars().count();
+            if sx + klen + llen + 4 >= w {
+                break;
+            }
+            c.put(sx, status_y, key,
+                  Sty::new(l.status_key, st_bg).bold());
+            c.put(sx + klen + 1, status_y, label,
+                  Sty::new(l.status_fg, st_bg));
+            c.put(sx + klen + llen + 2, status_y, "│",
+                  Sty::new(l.status_fg, st_bg));
+            self.hint_rects.push((sx, sx + klen + 1 + llen, *cmd));
+            sx += klen + llen + 4;
+        }
         if let Some((msg, when)) = &self.message {
             if when.elapsed() < Duration::from_secs(6) {
                 let color = if msg.contains("error") || msg.contains("cannot") {
-                    RED
+                    l.red
                 } else {
-                    GREEN
+                    l.green
                 };
-                c.put_fit(sx, status_y, w.saturating_sub(sx + 24), msg, on(BG_TOP).fg(color));
-                sx += msg.chars().count().min(w.saturating_sub(sx + 24)) + 2;
+                let avail = w.saturating_sub(sx + 26);
+                if avail > 3 {
+                    c.put_fit(sx, status_y, avail, msg, Sty::new(color, st_bg));
+                }
             }
         }
-        let _ = sx;
-        let hint = "Tab focus · ^P commands · ^R parse · F1 help";
-        if w > hint.len() + 40 {
-            c.put(w - hint.len() - 25, status_y, hint, on(BG_TOP).fg(FG_DIM));
-        }
         if self.current().readonly {
-            c.put(w.saturating_sub(22), status_y, "Parser output", on(BG_TOP).fg(FG_DIM));
+            let right = "Parser output";
+            c.put(w.saturating_sub(right.len() + 1), status_y, right,
+                  Sty::new(l.status_fg, st_bg));
         } else {
             let tab = self.current();
-            let pos = format!("Ln {}, Col {}   ",
+            let pos = format!("Ln {}, Col {} ",
                               tab.cursor_line + 1, tab.cursor_col + 1);
             c.put(w.saturating_sub(pos.len() + 1), status_y, &pos,
-                  on(BG_TOP).fg(FG_MUTED));
+                  Sty::new(l.status_fg, st_bg));
         }
 
         // overlaye
@@ -2125,17 +2401,17 @@ impl App {
             }
             let yy = y + row;
             let is_current = line_inx == current_line && !tab.readonly;
-            let base_bg = if is_current { BG_LINE } else { BG };
+            let base_bg = if is_current { bg_line() } else { bg() };
             c.fill(x, yy, w, 1, on(base_bg));
 
             let num_st = if is_current {
-                Sty::new(ACCENT, base_bg).bold()
+                Sty::new(accent(), base_bg).bold()
             } else {
-                Sty::new(FG_DIM, base_bg)
+                Sty::new(fg_dim(), base_bg)
             };
             let num = format!("{:>width$}", line_inx + 1, width = digits);
             c.put(x + 1, yy, &num, num_st);
-            c.put(x + gutter, yy, "│", Sty::new(BORDER, base_bg));
+            c.put(x + gutter, yy, "│", Sty::new(border(), base_bg));
 
             let line = &tab.lines[line_inx];
             let hl = tab.hl.get(line_inx);
@@ -2177,11 +2453,11 @@ impl App {
                         st = st.italic();
                     }
                     if Some(inx) == cursor_disp && self.focus == Focus::Editor {
-                        st = Sty::new(BG, BG_CURSOR).bold();
+                        st = Sty::new(bg(), bg_cursor()).bold();
                     }
                     c.put(xx, yy, &ch.to_string(), st);
                 } else if Some(inx) == cursor_disp && self.focus == Focus::Editor {
-                    c.put(xx, yy, " ", Sty::new(BG, BG_CURSOR));
+                    c.put(xx, yy, " ", Sty::new(bg(), bg_cursor()));
                 }
             }
 
@@ -2200,7 +2476,7 @@ impl App {
         }
         let tree = self.tree();
         if tree.rows.is_empty() {
-            c.put_fit(x + 2, y + 1, w.saturating_sub(3), "Ctrl-R: parse", on_panel(FG_DIM));
+            c.put_fit(x + 2, y + 1, w.saturating_sub(3), "Ctrl-R: parse", on_panel(fg_dim()));
             return;
         }
         let focused = self.focus == Focus::Tree;
@@ -2213,32 +2489,33 @@ impl App {
             let item = &tree.rows[inx];
             let yy = y + row;
             let selected = inx == tree.selected;
-            let bg = if selected { BG_SEL } else { BG_PANEL };
-            c.fill(x, yy, w, 1, Sty::new(FG, bg));
+            let bg = if selected { bg_sel() } else { bg_panel() };
+            let row_fg = if selected { sel_fg() } else { fg() };
+            c.fill(x, yy, w, 1, Sty::new(row_fg, bg));
             let indent = item.depth * 2;
             let mut xx = x + 2 + indent.min(w.saturating_sub(6));
             if selected && focused {
-                c.put(x, yy, "▍", Sty::new(ACCENT, bg));
+                c.put(x, yy, "▍", Sty::new(accent(), bg));
             }
             if item.has_children {
                 let glyph = if item.expanded { "▾" } else { "▸" };
-                c.put(xx, yy, glyph, Sty::new(FG_MUTED, bg));
+                c.put(xx, yy, glyph, Sty::new(fg_muted(), bg));
             } else {
-                c.put(xx, yy, " ", Sty::new(FG_DIM, bg));
+                c.put(xx, yy, " ", Sty::new(fg_dim(), bg));
             }
             xx += 2;
             let (glyph, color) = match item.icon {
-                Icon::Root => ("◈", ACCENT),
-                Icon::Class => ("◆", ORANGE),
-                Icon::Func => ("ƒ", ACCENT),
-                Icon::Dot => ("·", FG_DIM),
+                Icon::Root => ("◈", accent()),
+                Icon::Class => ("◆", orange()),
+                Icon::Func => (look().icon_func, accent()),
+                Icon::Dot => ("·", fg_dim()),
             };
             c.put(xx, yy, glyph, Sty::new(color, bg));
             xx += 2;
             let label_st = if selected {
-                Sty::new(FG, bg).bold()
+                Sty::new(row_fg, bg).bold()
             } else {
-                Sty::new(FG, bg)
+                Sty::new(row_fg, bg)
             };
             let avail = w.saturating_sub(xx - x + 1);
             c.put_fit(xx, yy, avail, &item.label, label_st);
@@ -2251,7 +2528,7 @@ impl App {
         }
         if self.prop_rows.is_empty() {
             c.put_fit(x + 2, y, w.saturating_sub(3), "no node selected",
-                      on_panel(FG_DIM));
+                      on_panel(fg_dim()));
             return;
         }
         let key_w = (w * 45 / 100).max(10).min(w.saturating_sub(5));
@@ -2263,8 +2540,8 @@ impl App {
             }
             let (key, value) = &self.prop_rows[inx];
             let yy = y + row;
-            c.fill(x, yy, w, 1, on_panel(BG_PANEL));
-            c.put_fit(x + 1, yy, key_w, key, on_panel(FG_MUTED));
+            c.fill(x, yy, w, 1, on_panel(bg_panel()));
+            c.put_fit(x + 1, yy, key_w, key, on_panel(fg_muted()));
             let vst = value_style(value);
             c.put_fit(x + 2 + key_w, yy, w.saturating_sub(key_w + 3), value, vst);
         }
@@ -2276,17 +2553,17 @@ impl App {
         let bh = (items.len().min(10) + 5).min(h.saturating_sub(2));
         let bx = (w - bw) / 2;
         let by = (h - bh) / 2;
-        let box_st = Sty::new(FG_MUTED, BG_TOP);
+        let box_st = Sty::new(fg_muted(), bg_top());
         c.round_box(bx, by, bw, bh, box_st);
-        c.fill(bx + 1, by + 1, bw - 2, bh - 2, Sty::new(FG, BG_TOP));
-        c.put(bx + 2, by, " Command Palette ", Sty::new(ACCENT, BG_TOP).bold());
-        c.put(bx + 2, by + 1, ">", Sty::new(ACCENT, BG_TOP).bold());
-        c.put_fit(bx + 4, by + 1, bw - 6, &p.input, Sty::new(FG, BG_TOP));
+        c.fill(bx + 1, by + 1, bw - 2, bh - 2, Sty::new(fg(), bg_top()));
+        c.put(bx + 2, by, " Command Palette ", Sty::new(accent(), bg_top()).bold());
+        c.put(bx + 2, by + 1, ">", Sty::new(accent(), bg_top()).bold());
+        c.put_fit(bx + 4, by + 1, bw - 6, &p.input, Sty::new(fg(), bg_top()));
         let cur_x = bx + 4 + p.input.chars().count();
         if cur_x < bx + bw - 1 {
-            c.put(cur_x, by + 1, " ", Sty::new(BG, BG_CURSOR));
+            c.put(cur_x, by + 1, " ", Sty::new(bg(), bg_cursor()));
         }
-        c.hline(bx + 1, by + 2, bw - 2, Sty::new(BORDER, BG_TOP));
+        c.hline(bx + 1, by + 2, bw - 2, Sty::new(border(), bg_top()));
 
         let selected = p.selected.min(items.len().saturating_sub(1));
         for (inx, cmd) in items.iter().take(10).enumerate() {
@@ -2295,20 +2572,20 @@ impl App {
                 break;
             }
             let sel = inx == selected;
-            let bg = if sel { BG_SEL } else { BG_TOP };
-            c.fill(bx + 1, yy, bw - 2, 1, Sty::new(FG, bg));
+            let bg = if sel { bg_sel() } else { bg_top() };
+            c.fill(bx + 1, yy, bw - 2, 1, Sty::new(fg(), bg));
             if sel {
-                c.put(bx + 1, yy, "▍", Sty::new(ACCENT, bg));
+                c.put(bx + 1, yy, "▍", Sty::new(accent(), bg));
             }
             c.put_fit(bx + 3, yy, bw - 14, cmd_name(*cmd),
-                      Sty::new(if sel { FG } else { FG_MUTED }, bg));
+                      Sty::new(if sel { fg() } else { fg_muted() }, bg));
             let key = cmd_key(*cmd);
             if !key.is_empty() {
-                c.put(bx + bw - 3 - key.len(), yy, key, Sty::new(FG_DIM, bg));
+                c.put(bx + bw - 3 - key.len(), yy, key, Sty::new(fg_dim(), bg));
             }
         }
         let foot = "↑↓ select · Enter run · Esc close";
-        c.put_fit(bx + 2, by + bh - 2, bw - 4, foot, Sty::new(FG_DIM, BG_TOP));
+        c.put_fit(bx + 2, by + bh - 2, bw - 4, foot, Sty::new(fg_dim(), bg_top()));
     }
 
     fn draw_prompt(&self, c: &mut Canvas, w: usize, h: usize, p: &Prompt) {
@@ -2316,17 +2593,17 @@ impl App {
         let bh = 5.min(h.saturating_sub(2));
         let bx = (w - bw) / 2;
         let by = (h - bh) / 2;
-        c.round_box(bx, by, bw, bh, Sty::new(FG_MUTED, BG_TOP));
-        c.fill(bx + 1, by + 1, bw - 2, bh - 2, Sty::new(FG, BG_TOP));
-        c.put_fit(bx + 2, by + 1, bw - 4, &p.label, Sty::new(ACCENT, BG_TOP).bold());
-        c.put(bx + 2, by + 2, ">", Sty::new(ACCENT, BG_TOP).bold());
-        c.put_fit(bx + 4, by + 2, bw - 6, &p.input, Sty::new(FG, BG_TOP));
+        c.round_box(bx, by, bw, bh, Sty::new(fg_muted(), bg_top()));
+        c.fill(bx + 1, by + 1, bw - 2, bh - 2, Sty::new(fg(), bg_top()));
+        c.put_fit(bx + 2, by + 1, bw - 4, &p.label, Sty::new(accent(), bg_top()).bold());
+        c.put(bx + 2, by + 2, ">", Sty::new(accent(), bg_top()).bold());
+        c.put_fit(bx + 4, by + 2, bw - 6, &p.input, Sty::new(fg(), bg_top()));
         let cur_x = bx + 4 + p.input.chars().count();
         if cur_x < bx + bw - 1 {
-            c.put(cur_x, by + 2, " ", Sty::new(BG, BG_CURSOR));
+            c.put(cur_x, by + 2, " ", Sty::new(bg(), bg_cursor()));
         }
         c.put_fit(bx + 2, by + 3, bw - 4, "Enter confirm · Esc cancel",
-                  Sty::new(FG_DIM, BG_TOP));
+                  Sty::new(fg_dim(), bg_top()));
     }
 
     fn draw_help(&self, c: &mut Canvas, w: usize, h: usize) {
@@ -2334,9 +2611,9 @@ impl App {
         let bh = 22.min(h.saturating_sub(2));
         let bx = (w - bw) / 2;
         let by = (h - bh) / 2;
-        c.round_box(bx, by, bw, bh, Sty::new(FG_MUTED, BG_TOP));
-        c.fill(bx + 1, by + 1, bw - 2, bh - 2, Sty::new(FG, BG_TOP));
-        c.put(bx + 2, by, " rust-view — help ", Sty::new(ACCENT, BG_TOP).bold());
+        c.round_box(bx, by, bw, bh, Sty::new(fg_muted(), bg_top()));
+        c.fill(bx + 1, by + 1, bw - 2, bh - 2, Sty::new(fg(), bg_top()));
+        c.put(bx + 2, by, " rust-view — help ", Sty::new(accent(), bg_top()).bold());
         let lines : &[(&str, &str)] = &[
             ("^P", "command palette"),
             ("^O", "open file"),
@@ -2350,7 +2627,8 @@ impl App {
             ("↑ ↓ ← →", "move cursor or tree selection"),
             ("Enter", "tree: jump to source line"),
             ("Space", "tree: expand/collapse"),
-            ("1 / 2", "tree: Classes / AST"),
+            ("^A / ^C", "AST / Classes (anywhere)"),
+            ("mouse", "click tree, headers, tabs, status bar"),
             ("PgUp / PgDn", "page editor or properties"),
             ("Home / End", "line start / end"),
         ];
@@ -2359,12 +2637,12 @@ impl App {
             if yy >= by + bh - 2 {
                 break;
             }
-            c.put_fit(bx + 3, yy, 18, key, Sty::new(ACCENT, BG_TOP).bold());
-            c.put_fit(bx + 21, yy, bw.saturating_sub(23), text, Sty::new(FG_MUTED, BG_TOP));
+            c.put_fit(bx + 3, yy, 18, key, Sty::new(accent(), bg_top()).bold());
+            c.put_fit(bx + 21, yy, bw.saturating_sub(23), text, Sty::new(fg_muted(), bg_top()));
             yy += 1;
         }
         c.put_fit(bx + 2, by + bh - 2, bw - 4, "Esc / Enter close",
-                  Sty::new(FG_DIM, BG_TOP));
+                  Sty::new(fg_dim(), bg_top()));
     }
 }
 
@@ -2394,28 +2672,28 @@ fn layout(w: usize, h: usize, show_props: bool) -> (usize, usize, usize, usize) 
 
 fn syn_color(s : Syn) -> Rgb {
     match s {
-        Syn::Text => FG,
-        Syn::Comment => FG_DIM,
-        Syn::Keyword => PURPLE,
-        Syn::Type => YELLOW,
-        Syn::Str => GREEN,
-        Syn::Num => ORANGE,
-        Syn::Preproc => CYAN,
-        Syn::Func => ACCENT,
-        Syn::Op => CYAN,
-        Syn::Punct => FG_MUTED,
+        Syn::Text => fg(),
+        Syn::Comment => fg_dim(),
+        Syn::Keyword => purple(),
+        Syn::Type => yellow(),
+        Syn::Str => green(),
+        Syn::Num => orange(),
+        Syn::Preproc => cyan(),
+        Syn::Func => accent(),
+        Syn::Op => cyan(),
+        Syn::Punct => fg_muted(),
     }
 }
 
 fn value_style(value: &str) -> Sty {
     let color = if value == "null" {
-        FG_DIM
+        fg_dim()
     } else if value == "true" || value == "false" {
-        PURPLE
+        purple()
     } else if value.chars().all(|c| c.is_ascii_digit() || c == '-') && !value.is_empty() {
-        ORANGE
+        orange()
     } else {
-        FG
+        fg()
     };
     on_panel(color)
 }
@@ -2528,6 +2806,8 @@ fn main() {
         match arg.as_str() {
             "--parse" => parse_now = true,
             "--no-default" => no_default = true,
+            // TVision vzhled (výchozí je One Dark / Zed)
+            "--tv" => set_look(LOOK_TV),
             _ => {
                 app.open_path(&arg);
                 opened = true;
@@ -2555,7 +2835,10 @@ fn main() {
             break;
         }
         let key = read_key();
-        app.handle_key(key);
+        match key {
+            Key::Mouse { btn, x, y, release } => app.handle_mouse(btn, x, y, release),
+            _ => app.handle_key(key),
+        }
     }
 
     drop(term);

@@ -7,7 +7,15 @@ editoru Zed (One Dark: `#282c34`, akcent `#61afef`).
 
 Nic externího se nepotřebuje — jen `rustc` (edition 2021) a `python3`
 pro Parser output. Terminál se přepíná do raw režimu přes `stty`,
-kreslí se ANSI truecolor sekvencemi, klávesy čte `poll(2)`/`read(2)`.
+kreslí se ANSI truecolor sekvencemi, klávesy i myš (SGR mouse) čte
+`poll(2)`/`read(2)`.
+
+## Vzhled
+
+Výchozí paleta je One Dark / Zed, stejná jako u cursive-view; vzhled
+**Turbo Vision** (modrá plocha, cyan výběry, žlutá klíčová slova, šedý
+TV stavový řádek s červenými klávesami) se zapne `./rust-view.bin --tv`
+(viz `lang/rust/cursive-view`, oba nástroje sdílejí stejné palety).
 
 ## Build a spuštění
 
@@ -39,11 +47,12 @@ Vygenerované zdroje i binárka jsou v `.gitignore` (`make clean` je smaže).
 | `Ctrl-W` | zavřít záložku |
 | `F1` / `?` | nápověda |
 | `Tab` / `Shift-Tab` | fokus editor → strom → properties |
-| `1` / `2` | ve stromu přepne Classes / AST |
+| `^A` / `^C` | AST / Classes (kdekoli, nemusí být fokus ve stromu) |
+| klik myší | strom: výběr položky (Properties), kolečko posun; hlavičky CLASSES/AST, záložky v tab baru i hints na stavovém řádku jsou klikatelné |
 | `↑ ↓ ← →`, `PgUp/PgDn`, `Home/End` | pohyb kurzoru / výběru |
 | `Enter` | ve stromu skok na `src_line` uzlu |
 | `Space` | ve stromu rozbalit/sbalit |
-| `Ctrl-Q` / `Ctrl-C` | konec |
+| `Ctrl-Q` | konec |
 
 Editor je jednoduchý (vkládání, mazání, Enter, uložení), zdroj se
 zvýrazňuje pro C-- a Pascal. Strom AST se staví z `type_tag` a

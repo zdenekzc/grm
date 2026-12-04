@@ -56,8 +56,10 @@ Vala (referenční C-like backend).
 - `view/` — **rust-view**, textové IDE v terminálu (obdoba `lang/vala/view`
   a `lang/cpp/fltk-view`): panely Classes / AST / Properties, editor se
   zvýrazňováním C--, Parser output přes `product.py`, paleta příkazů a
-  vzhled v paletě Zed. Build: `cd lang/rust/view && make`; ovládání a
-  detaily jsou v `view/README.md`.
+  vzhled v paletě Zed (`--tv` přepne na Turbo Vision). Myš: klik do
+  stromu, na hlavičky CLASSES/AST, záložky i stavový řádek; `^A`/`^C`
+  přepíná AST/Classes kdekoli. Build: `cd lang/rust/view && make`;
+  ovládání a detaily jsou v `view/README.md`.
 - `cursive-view/` — totéž jako `view/`, ale postavené na knihovně
   **cursive** (crossterm backend, žádné nativní ncurses): panely
   Classes / AST / Properties, editor jako vlastní `View`, Properties se
