@@ -215,7 +215,7 @@ Celkem 91 souborů, 1,3 MB. Struktura a stav (do našeho projektu bez
 | `lang/csharp/` | `lexer.cs`, `view/` (WinForms) | lexer starší API; IDE projde `mcs` |
 | `lang/java/` | `lexer.java` (minimální), `view/` (Swing) | IDE projde `javac` |
 | `lang/js/` | `lexer.js`, `view/` (jsview) | lexer starší API; IDE v prohlížeči |
-| `lang/pascal/` | `textio.pas` + `binio.pas` (pparser runtime), `view/` (Lazarus), `p2c/` (Pascal → C převodník), `sem/` (sémantika pas.g) | runtime projde `fpc`; `pparser` má chybu `string_pole := nil` |
+| `lang/pascal/` | `textio.pas` + `binio.pas` (pparser runtime), `view/` (Lazarus), `p2c/` (Pascal → C), `sem/` (sémantika pas.g), `oberon/` (Oberon → C), `ev3/` (Pascal pro Lego EV3) | runtime projde `fpc`; `pparser` má chybu `string_pole := nil` |
 | `lang/rust/` | `lexer.rs` (kostra), `example*.rs` | kostra, nepoužitelné bez doplnění |
 | `lang/vala/` | `lexer.vala` (starší API), `textio.vala` (aktuální API z `/abc/grm/lang`), `view/` | `textio.vala` projde `valac -C` |
 | `lang/pas.g` | ukázková gramatika z gibbonu | pro zkoušení backendů |
