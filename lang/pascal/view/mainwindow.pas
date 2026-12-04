@@ -268,7 +268,11 @@ begin
       TreeView.Items.EndUpdate;
       if TreeView.Items.Count > 0 then TreeView.Items [0].Expand (false);
       Info.Append ('parsed ' + editor.Hint + ': ' + IntToStr (sem.defs.Count) + ' declarations, ' +
-                   IntToStr (sem.refs.Count) + ' names, ' + IntToStr (Length (sem.unresolved)) + ' not found');
+                   IntToStr (sem.refs.Count) + ' names, ' + IntToStr (Length (sem.unresolved)) + ' not found, ' +
+                   IntToStr (Length (sem.mismatches)) + ' type mismatches');
+      for i := 0 to High (sem.mismatches) do
+        if i < 30 then
+          Info.Append ('   line ' + IntToStr (sem.mismatches [i].node.src_line) + ': ' + sem.mismatches [i].name);
       for i := 0 to High (sem.unresolved) do
         if i < 30 then
           Info.Append ('   not found: ' + sem.unresolved [i].name + ' (line ' +
@@ -299,6 +303,7 @@ var
   node: CmmBasic;
   fill: TPropFiller;
   sym: TSymbol;
+  t: TSemType;
 begin
   PropertyGrid.RowCount := 1;
   if TreeView.Selected = nil then exit;
@@ -311,10 +316,13 @@ begin
     node.properties (fill);
     if sem <> nil then
     begin
+      t := sem.typeOfNode (node);
+      if t <> nil then fill.row ('expr type', t.describe);
       sym := sem.symbolOf (node);
       if sym <> nil then
       begin
         fill.row ('symbol', sym.describe);
+        fill.row ('symbol type', sem.typeOfSym (sym).describe);
         if (sym.decl <> nil) and (sym.decl.src_line > 0) then
           fill.row ('declared', 'line ' + IntToStr (sym.decl.src_line) + ', col ' + IntToStr (sym.decl.src_col));
       end;

@@ -1,0 +1,9 @@
+  not found: unknown (line 81)
+  not found: .z (line 82)
+  type: cannot assign string to integer (line 75)
+  type: cannot assign string to char (line 76)
+  type: cannot assign tshape to tcircle (line 77)
+  type: cannot assign tcircle to tother (line 78)
+  type: cannot assign ppoint to tpoint (line 79)
+  type: cannot assign integer to boolean (line 80)
+SEM tests/sem.pas: 38 declarations, 94 names, 2 not found, 0 in with, 112 expressions, 5 of unknown type, 6 type mismatches

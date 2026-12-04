@@ -1,5 +1,5 @@
-{ passem.pas - semantics for the Pascal parser generated from lang/pas.g (step 1: symbol tables
-  and name resolution; replaces the Python lang/pascal/sem/pas_comp.py).
+{ passem.pas - semantics for the Pascal parser generated from lang/pas.g: symbol tables, name
+  resolution, types of expressions (replaces the Python lang/pascal/sem/pas_comp.py).
 
   As in the old converter (/abc/gibbon/other/conv/pro: declevl, typeevl, statevl, exprevl), the
   semantics runs as separate passes over the parsed tree, not as parser hooks:
@@ -11,8 +11,14 @@
                     procedures joined with their implementation
      names          every TIdentExpr, TDirectiveExpr (write, read) and type name (TAliasType) gets
                     its symbol (refs), declarations their symbol (defs); names that are not found
-                    are collected in unresolved (inside "with" separately - record fields need the
-                    types of expressions, next step)
+                    are collected in unresolved (inside "with" separately)
+     types          (typeevl, exprevl) semantic types TSemType with tags as in the converter
+                    (IntegerTyp, StringTyp, RecordTyp, ClassTyp ...), computed lazily from the type
+                    nodes of the tree; the type of every expression (exprTypes): literals, operators,
+                    indexes, calls (functions, type casts, standard functions), ^, fields a.b of
+                    records, classes and units (refs of TFieldExpr), with (scopes of records and
+                    classes); assignments are checked (simplified AssignmentCompatible) -
+                    mismatches
 
   Used units: <searchDir><name>.pas is parsed and the declarations of its interface (with its
   own used units) are visible in the module. Standard identifiers (unit System) as in std.pas of
@@ -33,6 +39,27 @@ type
                  StdTypeSym, StdConstSym, StdProcSym, StdFuncSym);
 
   TScope = class;
+  TSymbol = class;
+
+  TTypeTag = (UnknownTyp, VoidTyp, BooleanTyp, CharTyp, IntegerTyp, RealTyp, StringTyp, EnumTyp,
+              SubrangeTyp, SetTyp, ArrayTyp, RecordTyp, ClassTyp, ClassOfTyp, InterfaceTyp,
+              PointerTyp, NilTyp, ProcTyp, FileTyp, TextTyp, VariantTyp, TypeTyp);
+
+  { TSemType - semantic type (tab.pas of the converter: TType with tag) }
+
+  TSemType = class
+  public
+    tag: TTypeTag;
+    name: string;        // named type
+    elem: TSemType;      // array, set, pointer, file, class of, subrange base, TypeTyp (type name used as a value)
+    index: TSemType;     // array index
+    scope: TScope;       // record, class, interface: members
+    parent: TSemType;    // class: parent class
+    answer: TSemType;    // procedure type: result
+    dynamic: boolean;    // dynamic array
+    function describe: string;
+    function base: TSemType;          // subrange => its base type
+  end;
 
   { TSymbol - declared name }
 
@@ -46,6 +73,8 @@ type
     context: TScope;      // scope with this symbol
     scope: TScope;        // own scope: module, record, class, procedure
     impl: TProcDecl;      // procedure / method with a separate implementation
+    stype: TSemType;      // semantic type (typeOfSym)
+    link: TSymbol;        // self: symbol of the class
     function kindName: string;
     function describe: string;
   end;
@@ -67,6 +96,7 @@ type
 
   TSymbolMap = specialize TDictionary<CmmBasic, TSymbol>;
   TScopeMap = specialize TDictionary<CmmBasic, TScope>;
+  TTypeMap = specialize TDictionary<CmmBasic, TSemType>;
 
   TUnresolved = record
     node: CmmBasic;
@@ -84,6 +114,25 @@ type
     withDepth: integer;
     procScopes: TScopeMap;     // procedure (implementation) -> its scope
     procClass: TScopeMap;      // method implementation -> scope of the class
+    typeScopes: TScopeMap;     // record, class, interface type node -> scope of its members
+    typeNodes: TTypeMap;       // type node -> semantic type
+    allTypes: TList;
+    stdTypes: TStringList;     // standard type name -> TSemType
+    loading: integer;          // > 0: interface of a used unit (names not found are not reported)
+    unknownType, voidType, boolType, charType, intType, realType, strType, nilType, ptrType,
+    textType, variantType, objectType: TSemType;
+    objectCreate: TSymbol;     // TObject.Create
+    function newType (aTag: TTypeTag; const aName: string): TSemType;
+    procedure declareStdTypes;
+    function stdMember (const aName: string; aType: TSemType): TSymbol;
+    function typeOfName (t: TAliasType): TSymbol;
+    function valueType (sym: TSymbol): TSemType;
+    function binaryType (fce: TExprKind; l, r: TSemType): TSemType;
+    function stdFuncType (const aName: string; call: TCallExpr): TSemType;
+    function callType (call: TCallExpr): TSemType;
+    function indexType (e: TIndexExpr): TSemType;
+    function fieldType (e: TFieldExpr): TSemType;
+    procedure checkAssign (node: CmmBasic; l, r: TSemType; right: TExpr);
     function top: TScope;
     procedure push (s: TScope);
     procedure pop;
@@ -110,6 +159,8 @@ type
     defs: TSymbolMap;        // declaration -> symbol
     refs: TSymbolMap;        // name in an expression or a type -> symbol
     unresolved: array of TUnresolved;
+    exprTypes: TTypeMap;     // expression -> type
+    mismatches: array of TUnresolved;   // name = message
     constructor Create;
     destructor Destroy; override;
     function lookup (const aName: string): TSymbol;
@@ -117,6 +168,11 @@ type
     procedure resolveNode (node: CmmBasic);
     procedure analyze (m: TModule);
     function symbolOf (node: CmmBasic): TSymbol;   // declaration or reference
+    function typeOf (t: TType): TSemType;
+    function typeOfSym (sym: TSymbol): TSemType;
+    function exprType (e: TExpr): TSemType;
+    function compatible (l, r: TSemType): boolean;
+    function typeOfNode (node: CmmBasic): TSemType;   // expression or type node, nil
   end;
 
 function directiveName (e: TDirectiveExpr): string;
@@ -193,6 +249,38 @@ begin
   result := kindName + ' ' + qual;
 end;
 
+{ TSemType }
+
+function TSemType.base: TSemType;
+begin
+  result := self;
+  if (tag = SubrangeTyp) and (elem <> nil) then result := elem;
+end;
+
+function TSemType.describe: string;
+const
+  tags: array [TTypeTag] of string = ('?', 'void', 'boolean', 'char', 'integer', 'real', 'string',
+    'enum', 'subrange', 'set', 'array', 'record', 'class', 'class of', 'interface', 'pointer', 'nil',
+    'procedure', 'file', 'text', 'variant', 'type');
+begin
+  if name <> '' then
+  begin
+    result := name;
+    if tag = TypeTyp then result := 'type ' + name;
+    exit;
+  end;
+  result := tags [tag];
+  case tag of
+    ArrayTyp:    if elem <> nil then result := 'array of ' + elem.describe;
+    SetTyp:      if elem <> nil then result := 'set of ' + elem.describe;
+    PointerTyp:  if elem <> nil then result := '^' + elem.describe;
+    ClassOfTyp:  if elem <> nil then result := 'class of ' + elem.describe;
+    SubrangeTyp: if elem <> nil then result := 'subrange of ' + elem.describe;
+    TypeTyp:     if elem <> nil then result := 'type ' + elem.describe;
+    ProcTyp:     if answer <> nil then result := 'function: ' + answer.describe;
+  end;
+end;
+
 { TScope }
 
 constructor TScope.Create (aOwner: TSymbol);
@@ -255,10 +343,18 @@ begin
   refs := TSymbolMap.Create;
   procScopes := TScopeMap.Create;
   procClass := TScopeMap.Create;
+  typeScopes := TScopeMap.Create;
+  typeNodes := TTypeMap.Create;
+  exprTypes := TTypeMap.Create;
+  allTypes := TList.Create;
+  stdTypes := TStringList.Create;
+  stdTypes.Sorted := true;
+  stdTypes.CaseSensitive := false;
   units := TStringList.Create;
   units.Sorted := true;
   units.CaseSensitive := false;
   std_scope := newScope (nil);
+  declareStdTypes;
   declareStd;
 end;
 
@@ -268,6 +364,12 @@ var
 begin
   for i := 0 to allSymbols.Count - 1 do TSymbol (allSymbols [i]).Free;
   for i := 0 to allScopes.Count - 1 do TScope (allScopes [i]).Free;
+  for i := 0 to allTypes.Count - 1 do TSemType (allTypes [i]).Free;
+  allTypes.Free;
+  stdTypes.Free;
+  typeScopes.Free;
+  typeNodes.Free;
+  exprTypes.Free;
   allSymbols.Free;
   allScopes.Free;
   defs.Free;
@@ -324,6 +426,86 @@ begin
   if node <> nil then defs.AddOrSetValue (node, result);
 end;
 
+function TSemantics.newType (aTag: TTypeTag; const aName: string): TSemType;
+begin
+  result := TSemType.Create;
+  result.tag := aTag;
+  result.name := aName;
+  allTypes.Add (result);
+end;
+
+{ standard types (std.pas of the converter: BooleanStd, IntegerStd, StringStd ...) }
+procedure TSemantics.declareStdTypes;
+const
+  ints: array [0..11] of string = ('integer', 'longint', 'shortint', 'smallint', 'int64', 'byte',
+    'word', 'longword', 'cardinal', 'qword', 'sizeint', 'ptrint');
+  reals: array [0..5] of string = ('real', 'single', 'double', 'extended', 'comp', 'currency');
+  bools: array [0..3] of string = ('boolean', 'bytebool', 'wordbool', 'longbool');
+  chars: array [0..2] of string = ('char', 'widechar', 'ansichar');
+  strs: array [0..4] of string = ('string', 'shortstring', 'ansistring', 'widestring', 'unicodestring');
+var
+  i: integer;
+  t: TSemType;
+begin
+  unknownType := newType (UnknownTyp, '');
+  voidType := newType (VoidTyp, '');
+  nilType := newType (NilTyp, 'nil');
+  boolType := newType (BooleanTyp, 'boolean');
+  charType := newType (CharTyp, 'char');
+  intType := newType (IntegerTyp, 'integer');
+  realType := newType (RealTyp, 'real');
+  strType := newType (StringTyp, 'string');
+  textType := newType (TextTyp, 'text');
+  variantType := newType (VariantTyp, 'variant');
+  ptrType := newType (PointerTyp, 'pointer');
+  objectType := newType (ClassTyp, 'tobject');
+  for i := 0 to High (ints) do
+    if i = 0 then stdTypes.AddObject (ints [i], intType)
+    else stdTypes.AddObject (ints [i], newType (IntegerTyp, ints [i]));
+  for i := 0 to High (reals) do
+    if i = 0 then stdTypes.AddObject (reals [i], realType)
+    else stdTypes.AddObject (reals [i], newType (RealTyp, reals [i]));
+  for i := 0 to High (bools) do
+    if i = 0 then stdTypes.AddObject (bools [i], boolType)
+    else stdTypes.AddObject (bools [i], newType (BooleanTyp, bools [i]));
+  for i := 0 to High (chars) do
+    if i = 0 then stdTypes.AddObject (chars [i], charType)
+    else stdTypes.AddObject (chars [i], newType (CharTyp, chars [i]));
+  for i := 0 to High (strs) do
+    if i = 0 then stdTypes.AddObject (strs [i], strType)
+    else stdTypes.AddObject (strs [i], newType (StringTyp, strs [i]));
+  t := newType (PointerTyp, 'pchar');
+  t.elem := charType;
+  stdTypes.AddObject ('pchar', t);
+  stdTypes.AddObject ('pointer', ptrType);
+  stdTypes.AddObject ('text', textType);
+  stdTypes.AddObject ('variant', variantType);
+  stdTypes.AddObject ('tobject', objectType);
+  t := newType (ClassOfTyp, 'tclass');
+  t.elem := objectType;
+  stdTypes.AddObject ('tclass', t);
+
+  // members of TObject (the parent of classes without a parent)
+  objectType.scope := newScope (nil);
+  objectCreate := stdMember ('create', nil);
+  stdMember ('destroy', voidType);
+  stdMember ('free', voidType);
+  stdMember ('classname', strType);
+  stdMember ('classtype', t);
+  stdMember ('inheritsfrom', boolType);
+  stdMember ('tostring', strType);
+  stdMember ('equals', boolType);
+end;
+
+function TSemantics.stdMember (const aName: string; aType: TSemType): TSymbol;
+begin
+  result := newSymbol (aName, MethodSym);
+  result.qual := 'tobject.' + aName;
+  result.stype := aType;
+  result.context := objectType.scope;
+  objectType.scope.add (result);
+end;
+
 procedure TSemantics.std (const aName: string; aKind: TSymbolKind);
 var
   sym: TSymbol;
@@ -354,6 +536,8 @@ var
   i: integer;
 begin
   for i := 0 to High (types) do std (types [i], StdTypeSym);
+  std ('sizeint', StdTypeSym);
+  std ('ptrint', StdTypeSym);
   for i := 0 to High (consts) do std (consts [i], StdConstSym);
   for i := 0 to High (procs) do std (procs [i], StdProcSym);
   for i := 0 to High (funcs) do std (funcs [i], StdFuncSym);
@@ -454,6 +638,7 @@ var
   rec: TRecordType;
   cls: TClassType;
   parent: TSymbol;
+  scope: TScope;
 begin
   if t = nil then exit;
   if t is TEnumType then
@@ -463,35 +648,41 @@ begin
       for i := 0 to High (e.elements.items) do
         declare (e.elements.items [i], e.elements.items [i].name, EnumConstSym, t);
   end
-  else if (t is TRecordType) and (sym <> nil) then
+  else if t is TRecordType then
   begin
     rec := TRecordType (t);
-    sym.scope := newScope (sym);
-    push (sym.scope);
+    scope := newScope (sym);
+    if sym <> nil then sym.scope := scope;
+    typeScopes.AddOrSetValue (t, scope);
+    push (scope);
     if rec.fields <> nil then
       for i := 0 to High (rec.fields.items) do
         declSect (rec.fields.items [i]);
     pop;
   end
-  else if (t is TClassType) and (sym <> nil) then
+  else if t is TClassType then
   begin
     cls := TClassType (t);
     if not cls.with_body then exit;   // forward declaration
-    sym.scope := newScope (sym);
+    scope := newScope (sym);
+    if sym <> nil then sym.scope := scope;
+    typeScopes.AddOrSetValue (t, scope);
     if (cls.parent is TAliasType) and (TAliasType (cls.parent).alias_name <> nil) then
     begin
       parent := lookup (TAliasType (cls.parent).alias_name.id);
       if (parent <> nil) and (parent.scope <> nil) and (parent <> sym) then
-        sym.scope.up := parent.scope;
+        scope.up := parent.scope;
     end;
-    push (sym.scope);
+    push (scope);
     declMembers (cls.components);
     pop;
   end
-  else if (t is TInterfaceType) and (sym <> nil) then
+  else if t is TInterfaceType then
   begin
-    sym.scope := newScope (sym);
-    push (sym.scope);
+    scope := newScope (sym);
+    if sym <> nil then sym.scope := scope;
+    typeScopes.AddOrSetValue (t, scope);
+    push (scope);
     declMembers (TInterfaceType (t).components);
     pop;
   end;
@@ -586,9 +777,11 @@ begin
   if ((params = nil) or (Length (params.items) = 0)) and (sym.decl is TProcDecl) and (sym.decl <> proc) then
     params := TProcDecl (sym.decl).param_list;
   declParams (params);
-  if (proc.answer <> nil) or ((sym.decl is TProcDecl) and (TProcDecl (sym.decl).answer <> nil)) then
-    declare (nil, 'result', ResultSym, proc.answer);
-  if cls <> nil then declare (nil, 'self', SelfSym, nil);
+  if proc.answer <> nil then
+    declare (nil, 'result', ResultSym, proc.answer)
+  else if (sym.decl is TProcDecl) and (TProcDecl (sym.decl).answer <> nil) then
+    declare (nil, 'result', ResultSym, TProcDecl (sym.decl).answer);
+  if cls <> nil then declare (nil, 'self', SelfSym, nil).link := cls;
   declGroup (proc.local);
   pop;
 end;
@@ -604,7 +797,7 @@ begin
   sym := lookup (aName);
   if sym <> nil then
     refs.AddOrSetValue (node, sym)
-  else
+  else if loading = 0 then
   begin
     n := Length (unresolved);
     SetLength (unresolved, n + 1);
@@ -646,30 +839,59 @@ var
   w: TWithStat;
   on_item: TOnItem;
   scope: TScope;
+  i, pushed: integer;
+  t: TSemType;
 begin
   if node = nil then exit;
   if node is TProcDecl then
     resolveProc (TProcDecl (node))
   else if node is TIdentExpr then
-    resolveName (node, TIdentExpr (node).name)
+  begin
+    resolveName (node, TIdentExpr (node).name);
+    exprType (TExpr (node));
+  end
   else if node is TDirectiveExpr then
-    resolveName (node, directiveName (TDirectiveExpr (node)))
+  begin
+    resolveName (node, directiveName (TDirectiveExpr (node)));
+    exprType (TExpr (node));
+  end
   else if node is TAliasType then
   begin
     if TAliasType (node).alias_name <> nil then
       resolveName (node, TAliasType (node).alias_name.id);
   end
   else if node is TFieldExpr then
-    resolveNode (TFieldExpr (node).param)    // field name: needs the type of the expression
+  begin
+    resolveNode (TFieldExpr (node).param);
+    exprType (TExpr (node));   // the field name by the type of the expression (fieldType)
+  end
   else if node is TEnumType then
     // declarations only
   else if node is TWithStat then
   begin
+    // with r, obj do ... : scopes of the record and class types
     w := TWithStat (node);
     resolveNode (w.with_list);
+    pushed := 0;
+    if w.with_list <> nil then
+      for i := 0 to High (w.with_list.items) do
+      begin
+        t := exprType (w.with_list.items [i].expr);
+        if (t.tag = PointerTyp) and (t.elem <> nil) then t := t.elem;   // with p^ ... ; p: extended syntax
+        if t.scope <> nil then
+        begin
+          push (t.scope);
+          Inc (pushed);
+        end;
+      end;
     Inc (withDepth);
     resolveNode (w.body_stat);
     Dec (withDepth);
+    while pushed > 0 do
+    begin
+      pop;
+      Dec (pushed);
+    end;
   end
   else if node is TOnItem then
   begin
@@ -685,7 +907,14 @@ begin
   else if (node is TSuperExpr) or (node is TLabelIdent) then
     // inherited name: a method of the parent class; labels
   else
+  begin
     walk (self, node);
+    if node is TExpr then
+      exprType (TExpr (node))
+    else if node is TAssignStat then
+      checkAssign (node, exprType (TAssignStat (node).left_expr), exprType (TAssignStat (node).right_expr),
+                   TAssignStat (node).right_expr);
+  end;
 end;
 
 { unit from uses: <searchDir><name>.pas, declarations of its interface (with its own used
@@ -736,6 +965,9 @@ begin
   pushImports (TUnitModule (tree).intf_imports);
   push (result.scope);
   declGroup (TUnitModule (tree).intf_decl);
+  Inc (loading);
+  resolveNode (TUnitModule (tree).intf_decl);   // type names of the interface (types of its symbols)
+  Dec (loading);
   display := saved;
 end;
 
@@ -809,6 +1041,565 @@ begin
     resolveNode (TLibraryModule (m).init);
   end;
   SetLength (display, 0);
+end;
+
+{ ==== types (typeevl, exprevl) ==== }
+
+{ symbol of a type name (TAliasType): resolved in the pass of names, Unit.Type }
+function TSemantics.typeOfName (t: TAliasType): TSymbol;
+var
+  qn: TQualName;
+  i: integer;
+begin
+  result := nil;
+  if not refs.TryGetValue (t, result) then
+    if t.alias_name <> nil then result := lookup (t.alias_name.id);
+  qn := t.alias_name;
+  if (result <> nil) and (result.kind = ModuleSym) and (qn <> nil) then
+    for i := 0 to High (qn.items) do
+      if (result <> nil) and (result.scope <> nil) then
+        result := result.scope.findOwn (qn.items [i].id);
+end;
+
+function TSemantics.typeOf (t: TType): TSemType;
+var
+  sym: TSymbol;
+  arr: TArrayType;
+  inner, outer: TSemType;
+  i, k: integer;
+  scope: TScope;
+begin
+  result := unknownType;
+  if t = nil then exit;
+  if typeNodes.TryGetValue (t, result) then exit;
+  result := unknownType;
+  if t is TAliasType then
+  begin
+    sym := typeOfName (TAliasType (t));
+    if sym <> nil then
+      if sym.kind in [TypeSym, StdTypeSym] then result := typeOfSym (sym);
+    typeNodes.AddOrSetValue (t, result);
+    exit;
+  end;
+  if t is TStringType then result := strType
+  else if t is TFileType then
+  begin
+    result := newType (FileTyp, '');
+    typeNodes.AddOrSetValue (t, result);
+    result.elem := typeOf (TFileType (t).elem);
+  end
+  else if t is TEnumType then result := newType (EnumTyp, '')
+  else if t is TSubrangeType then
+  begin
+    result := newType (SubrangeTyp, '');
+    typeNodes.AddOrSetValue (t, result);
+    result.elem := exprType (TSubrangeType (t).low).base;
+  end
+  else if t is TArrayType then
+  begin
+    // array [a, b] of T = array [a] of array [b] of T
+    arr := TArrayType (t);
+    outer := newType (ArrayTyp, '');
+    typeNodes.AddOrSetValue (t, outer);
+    result := outer;
+    if (arr.index_list = nil) or (Length (arr.index_list.items) = 0) then
+    begin
+      outer.dynamic := true;
+      outer.elem := typeOf (arr.elem);
+    end
+    else
+    begin
+      inner := outer;
+      k := High (arr.index_list.items);
+      for i := 0 to k do
+      begin
+        inner.index := typeOf (arr.index_list.items [i].index);
+        if i < k then
+        begin
+          inner.elem := newType (ArrayTyp, '');
+          inner := inner.elem;
+        end
+        else
+          inner.elem := typeOf (arr.elem);
+      end;
+    end;
+    exit;
+  end
+  else if t is TRecordType then
+  begin
+    result := newType (RecordTyp, '');
+    if typeScopes.TryGetValue (t, scope) then result.scope := scope;
+  end
+  else if t is TClassType then
+  begin
+    result := newType (ClassTyp, '');
+    typeNodes.AddOrSetValue (t, result);
+    if typeScopes.TryGetValue (t, scope) then result.scope := scope;
+    if TClassType (t).parent <> nil then result.parent := typeOf (TClassType (t).parent)
+    else if result <> objectType then result.parent := objectType;
+    exit;
+  end
+  else if t is TInterfaceType then
+  begin
+    result := newType (InterfaceTyp, '');
+    if typeScopes.TryGetValue (t, scope) then result.scope := scope;
+  end
+  else if t is TPointerType then
+  begin
+    result := newType (PointerTyp, '');
+    typeNodes.AddOrSetValue (t, result);   // before the element: ^TNode in TNode
+    result.elem := typeOf (TPointerType (t).elem);
+    exit;
+  end
+  else if t is TSetType then
+  begin
+    result := newType (SetTyp, '');
+    typeNodes.AddOrSetValue (t, result);
+    result.elem := typeOf (TSetType (t).elem);
+    exit;
+  end
+  else if t is TClassOfType then
+  begin
+    result := newType (ClassOfTyp, '');
+    typeNodes.AddOrSetValue (t, result);
+    result.elem := typeOf (TClassOfType (t).elem);
+    exit;
+  end
+  else if t is TProcType then
+  begin
+    result := newType (ProcTyp, '');
+    typeNodes.AddOrSetValue (t, result);
+    if TProcType (t).answer <> nil then result.answer := typeOf (TProcType (t).answer);
+    exit;
+  end;
+  typeNodes.AddOrSetValue (t, result);
+end;
+
+function TSemantics.typeOfSym (sym: TSymbol): TSemType;
+var
+  i: integer;
+  t: TSemType;
+begin
+  result := unknownType;
+  if sym = nil then exit;
+  if sym.stype <> nil then
+  begin
+    result := sym.stype;
+    exit;
+  end;
+  sym.stype := unknownType;   // recursion (constant defined by itself ...)
+  case sym.kind of
+    TypeSym:
+      begin
+        t := typeOf (sym.typ);
+        if (t.name = '') and (t.tag <> UnknownTyp) and (t <> strType) then t.name := sym.name;
+        result := t;
+      end;
+    StdTypeSym:
+      begin
+        i := stdTypes.IndexOf (sym.name);
+        if i >= 0 then result := TSemType (stdTypes.Objects [i]);
+      end;
+    ConstSym:
+      if sym.typ <> nil then result := typeOf (sym.typ)
+      else if sym.decl is TConstDecl then result := exprType (TConstDecl (sym.decl).val);
+    StdConstSym:
+      if (sym.name = 'true') or (sym.name = 'false') then result := boolType
+      else result := intType;
+    EnumConstSym, VarSym, ParamSym, FieldSym, PropertySym, ResultSym:
+      result := typeOf (sym.typ);
+    FuncSym, MethodSym:
+      if sym.typ <> nil then result := typeOf (sym.typ)
+      else result := voidType;
+    ProcSym, StdProcSym:
+      result := voidType;
+    SelfSym:
+      result := typeOfSym (sym.link);
+  end;
+  sym.stype := result;
+end;
+
+{ type of a name used as a value: a type name is TypeTyp (cast, TFoo.Create) }
+function TSemantics.valueType (sym: TSymbol): TSemType;
+var
+  t: TSemType;
+begin
+  result := unknownType;
+  if sym = nil then exit;
+  if sym.kind in [TypeSym, StdTypeSym] then
+  begin
+    t := typeOfSym (sym);
+    result := newType (TypeTyp, '');
+    result.elem := t;
+  end
+  else if sym.kind in [ModuleSym, StdFuncSym, LabelSym] then
+    result := unknownType
+  else
+    result := typeOfSym (sym);
+end;
+
+function isNumber (t: TSemType): boolean;
+begin
+  result := t.base.tag in [IntegerTyp, RealTyp];
+end;
+
+function TSemantics.binaryType (fce: TExprKind; l, r: TSemType): TSemType;
+var
+  lt, rt: TTypeTag;
+begin
+  l := l.base;
+  r := r.base;
+  lt := l.tag;
+  rt := r.tag;
+  result := unknownType;
+  case fce of
+    EqExp, NeExp, LtExp, GtExp, LeExp, GeExp, InExp, IsExp:
+      result := boolType;
+    AsExp:
+      if (rt = TypeTyp) and (r.elem <> nil) then result := r.elem;
+    RDivExp:
+      result := realType;
+    DivExp, ModExp, ShlExp, ShrExp:
+      result := intType;
+    AndExp, OrExp, XorExp:
+      if lt = BooleanTyp then result := boolType
+      else if lt = IntegerTyp then result := intType
+      else if lt = UnknownTyp then result := unknownType
+      else result := boolType;
+    AddExp, SubExp, MulExp:
+      if (lt = UnknownTyp) or (rt = UnknownTyp) then result := unknownType
+      else if (fce = AddExp) and ((lt in [StringTyp, CharTyp]) or (rt in [StringTyp, CharTyp])) then
+        result := strType
+      else if lt = SetTyp then result := l
+      else if rt = SetTyp then result := r
+      else if (lt = RealTyp) or (rt = RealTyp) then result := realType
+      else if (lt = PointerTyp) and (rt = PointerTyp) then result := intType
+      else if lt = PointerTyp then result := l
+      else if (lt = IntegerTyp) and (rt = IntegerTyp) then
+      begin
+        if l.name = r.name then result := l else result := intType;
+      end
+      else if lt = VariantTyp then result := variantType
+      else result := intType;
+  end;
+end;
+
+{ standard functions (exprevl: OrdEval, PredSuccEval, LowHighEval, LengthEval ...) }
+function TSemantics.stdFuncType (const aName: string; call: TCallExpr): TSemType;
+var
+  arg: TSemType;
+begin
+  arg := unknownType;
+  if (call <> nil) and (call.list <> nil) and (Length (call.list.items) > 0) then
+    arg := exprType (call.list.items [0].value);
+  if (aName = 'ord') or (aName = 'sizeof') or (aName = 'length') or (aName = 'pos') or
+     (aName = 'round') or (aName = 'trunc') or (aName = 'paramcount') then
+    result := intType
+  else if (aName = 'chr') or (aName = 'upcase') then
+    result := charType
+  else if (aName = 'pred') or (aName = 'succ') or (aName = 'abs') or (aName = 'sqr') then
+    result := arg
+  else if (aName = 'low') or (aName = 'high') then
+  begin
+    if arg.tag = TypeTyp then arg := arg.elem;
+    if arg = nil then arg := unknownType;
+    if arg.tag = ArrayTyp then
+    begin
+      if arg.dynamic or (arg.index = nil) then result := intType else result := arg.index.base;
+    end
+    else if arg.tag = StringTyp then result := intType
+    else result := arg;
+  end
+  else if (aName = 'sqrt') or (aName = 'sin') or (aName = 'cos') or (aName = 'exp') or
+          (aName = 'ln') or (aName = 'arctan') or (aName = 'frac') or (aName = 'int') or
+          (aName = 'pi') then
+    result := realType
+  else if (aName = 'copy') or (aName = 'concat') or (aName = 'paramstr') then
+    result := strType
+  else if (aName = 'assigned') or (aName = 'odd') or (aName = 'eof') or (aName = 'eoln') then
+    result := boolType
+  else if (aName = 'addr') or (aName = 'ptr') then
+    result := ptrType
+  else if aName = 'random' then
+  begin
+    if arg.tag = UnknownTyp then result := realType else result := intType;
+  end
+  else
+    result := voidType;   // break, continue
+end;
+
+function TSemantics.callType (call: TCallExpr): TSemType;
+var
+  sym: TSymbol;
+  f: TSemType;
+begin
+  result := unknownType;
+  f := exprType (call.func);
+  sym := nil;
+  refs.TryGetValue (call.func, sym);
+  if sym <> nil then
+  begin
+    if sym.kind = StdFuncSym then
+      result := stdFuncType (sym.name, call)
+    else if sym.kind = StdProcSym then
+      result := voidType
+    else if sym.kind in [TypeSym, StdTypeSym] then
+      result := typeOfSym (sym)    // type cast T (x)
+    else if f.tag = ProcTyp then
+      result := f.answer           // procedure variable
+    else
+      result := f;                 // function: its result
+  end
+  else if f.tag = TypeTyp then
+    result := f.elem
+  else if f.tag = ProcTyp then
+    result := f.answer
+  else
+    result := f;
+  if result = nil then result := unknownType;
+end;
+
+function TSemantics.indexType (e: TIndexExpr): TSemType;
+var
+  t: TSemType;
+  i, n: integer;
+  prop: TSymbol;
+  k: integer;
+begin
+  t := exprType (e.left);
+  n := 1;
+  if e.list <> nil then n := Length (e.list.items);
+  for i := 1 to n do
+  begin
+    t := t.base;
+    if t.tag = ArrayTyp then t := t.elem
+    else if t.tag = StringTyp then t := charType
+    else if (t.tag = PointerTyp) and (t.elem <> nil) then t := t.elem
+    else if (t.tag in [ClassTyp, InterfaceTyp]) and (t.scope <> nil) then
+    begin
+      // default array property: property Items [i: integer]: T ... ; default;
+      prop := nil;
+      for k := 0 to t.scope.list.Count - 1 do
+        if (TSymbol (t.scope.list [k]).kind = PropertySym) and
+           (TSymbol (t.scope.list [k]).decl is TPropertyDecl) and
+           TPropertyDecl (TSymbol (t.scope.list [k]).decl).a_def_array then
+          prop := TSymbol (t.scope.list [k]);
+      if prop <> nil then t := typeOfSym (prop) else t := unknownType;
+      break;
+    end
+    else if t.tag = VariantTyp then t := variantType
+    else t := unknownType;
+    if t = nil then t := unknownType;
+  end;
+  result := t;
+end;
+
+{ a.b: field, method or property of a record, class or interface; name in a unit }
+function TSemantics.fieldType (e: TFieldExpr): TSemType;
+var
+  t, recv: TSemType;   // recv: type of the object (constructor result)
+  owner, sym: TSymbol;
+  n: integer;
+begin
+  result := unknownType;
+  sym := nil;
+  owner := nil;
+  t := nil;
+  recv := nil;
+  refs.TryGetValue (e.param, owner);
+  if (owner <> nil) and (owner.kind = ModuleSym) then
+  begin
+    if owner.scope <> nil then sym := owner.scope.findOwn (e.name);
+  end
+  else
+  begin
+    t := exprType (e.param);
+    if (t.tag = TypeTyp) and (t.elem <> nil) then t := t.elem;           // TFoo.Create
+    if (t.tag = ClassOfTyp) and (t.elem <> nil) then t := t.elem;
+    if (t.tag = PointerTyp) and (t.elem <> nil) then t := t.elem;        // p.x: extended syntax
+    if t.tag = UnknownTyp then exit;
+    recv := t;
+    if t.scope <> nil then sym := t.scope.find (e.name);
+    if (sym = nil) and (t.tag = ClassTyp) and (t.scope <> nil) then
+    begin
+      // the method may be from a parent class of another unit: try the parent types
+      while (sym = nil) and (t.parent <> nil) and (t.parent <> t) do
+      begin
+        t := t.parent;
+        if t.scope <> nil then sym := t.scope.find (e.name);
+      end;
+    end;
+  end;
+  if sym <> nil then
+  begin
+    refs.AddOrSetValue (e, sym);
+    result := valueType (sym);
+    // constructor TFoo.Create (also inherited): an object of the class it is called for
+    if (sym = objectCreate) or ((sym.kind = MethodSym) and (sym.decl is TProcDecl) and
+       (TProcDecl (sym.decl).style = ConstructorStyle)) then
+      if (recv <> nil) and (recv.tag = ClassTyp) then result := recv else result := unknownType;
+  end
+  else if loading = 0 then
+  begin
+    n := Length (unresolved);
+    SetLength (unresolved, n + 1);
+    unresolved [n].node := e;
+    unresolved [n].name := '.' + e.name;
+    unresolved [n].inWith := false;
+  end;
+end;
+
+function TSemantics.exprType (e: TExpr): TSemType;
+var
+  sym: TSymbol;
+  t: TSemType;
+  s: string;
+begin
+  result := unknownType;
+  if e = nil then exit;
+  if exprTypes.TryGetValue (e, result) then exit;
+  result := unknownType;
+  if e is TIntValueExpr then result := intType
+  else if e is TFltValueExpr then result := realType
+  else if e is TStrValueExpr then
+  begin
+    s := TStrValueExpr (e).value;
+    if (Length (s) > 0) and (s [1] = '#') then result := charType
+    else if (Length (s) = 3) or (s = '''''''''') then result := charType   // 'a', ''''
+    else result := strType;
+  end
+  else if e is TCtrlCharExpr then result := charType
+  else if e is TNilExpr then result := nilType
+  else if (e is TIdentExpr) or (e is TDirectiveExpr) then
+  begin
+    sym := nil;
+    refs.TryGetValue (e, sym);
+    result := valueType (sym);
+  end
+  else if e is TStructExpr then
+  begin
+    if (TStructExpr (e).value <> nil) and (Length (TStructExpr (e).items) = 0) then
+      result := exprType (TStructExpr (e).value);
+  end
+  else if e is TNotExpr then
+  begin
+    t := exprType (TNotExpr (e).param).base;
+    if t.tag = IntegerTyp then result := intType else result := boolType;
+  end
+  else if e is TPlusExpr then result := exprType (TPlusExpr (e).param)
+  else if e is TMinusExpr then result := exprType (TMinusExpr (e).param)
+  else if e is TAdrExpr then
+  begin
+    result := newType (PointerTyp, '');
+    result.elem := exprType (TAdrExpr (e).param);
+  end
+  else if e is TSetExpr then
+  begin
+    result := newType (SetTyp, '');
+    if (TSetExpr (e).list <> nil) and (Length (TSetExpr (e).list.items) > 0) then
+      result.elem := exprType (TSetExpr (e).list.items [0].low).base;
+  end
+  else if e is TStringExpr then result := strType
+  else if e is TIndexExpr then result := indexType (TIndexExpr (e))
+  else if e is TCallExpr then result := callType (TCallExpr (e))
+  else if e is TDerefExpr then
+  begin
+    t := exprType (TDerefExpr (e).param);
+    if (t.tag = PointerTyp) and (t.elem <> nil) then result := t.elem;
+  end
+  else if e is TFieldExpr then result := fieldType (TFieldExpr (e))
+  else if e is TTermExpr then
+    result := binaryType (e.fce, exprType (TTermExpr (e).left), exprType (TTermExpr (e).right))
+  else if e is TSimpleExpr then
+    result := binaryType (e.fce, exprType (TSimpleExpr (e).left), exprType (TSimpleExpr (e).right))
+  else if e is TCompleteExpr then
+    result := binaryType (e.fce, exprType (TCompleteExpr (e).left), exprType (TCompleteExpr (e).right));
+  if result = nil then result := unknownType;
+  exprTypes.AddOrSetValue (e, result);
+end;
+
+function derivedFrom (t, base: TSemType): boolean;
+var
+  guard: integer;
+begin
+  result := false;
+  guard := 0;
+  while (t <> nil) and (guard < 100) do
+  begin
+    if (t = base) or ((t.name <> '') and (t.name = base.name)) then
+    begin
+      result := true;
+      exit;
+    end;
+    t := t.parent;
+    Inc (guard);
+  end;
+end;
+
+{ assignment l := r (exprevl AssignmentCompatible, simplified) }
+function TSemantics.compatible (l, r: TSemType): boolean;
+begin
+  l := l.base;
+  r := r.base;
+  result := true;
+  if (l.tag in [UnknownTyp, VariantTyp]) or (r.tag in [UnknownTyp, VariantTyp]) then exit;
+  if l = r then exit;
+  if l.tag = r.tag then
+  begin
+    case l.tag of
+      EnumTyp, RecordTyp:
+        result := (l.name <> '') and (l.name = r.name);
+      ClassTyp:
+        result := derivedFrom (r, l);
+      ClassOfTyp:
+        result := (l.elem = nil) or (r.elem = nil) or derivedFrom (r.elem, l.elem);
+    else
+      result := true;
+    end;
+    exit;
+  end;
+  result := false;   // other combinations of different types
+  case l.tag of
+    ArrayTyp:     result := r.tag = StringTyp;   // array of char := 'text'
+    RealTyp:      result := r.tag = IntegerTyp;
+    StringTyp:    result := r.tag = CharTyp;
+    CharTyp:      result := false;
+    PointerTyp:   result := (r.tag = NilTyp) or ((l.elem <> nil) and (l.elem.tag = CharTyp) and (r.tag = StringTyp)) or
+                            (r.tag in [ClassTyp, ProcTyp]);
+    ClassTyp, InterfaceTyp, ProcTyp:
+                  result := r.tag in [NilTyp, ClassTyp, InterfaceTyp, PointerTyp];
+    ClassOfTyp:   result := (r.tag = NilTyp) or (r.tag = TypeTyp);
+    SetTyp:       result := r.tag = SetTyp;
+    IntegerTyp:   result := false;
+    BooleanTyp:   result := false;
+  end;
+end;
+
+procedure TSemantics.checkAssign (node: CmmBasic; l, r: TSemType; right: TExpr);
+var
+  sym: TSymbol;
+  n: integer;
+begin
+  if loading > 0 then exit;
+  if compatible (l, r) then exit;
+  // procedure variable := procedure name
+  sym := nil;
+  if right <> nil then refs.TryGetValue (right, sym);
+  if (l.base.tag = ProcTyp) and (sym <> nil) and (sym.kind in [ProcSym, FuncSym, MethodSym]) then exit;
+  n := Length (mismatches);
+  SetLength (mismatches, n + 1);
+  mismatches [n].node := node;
+  mismatches [n].name := 'cannot assign ' + r.describe + ' to ' + l.describe;
+  mismatches [n].inWith := withDepth > 0;
+end;
+
+function TSemantics.typeOfNode (node: CmmBasic): TSemType;
+begin
+  result := nil;
+  if node = nil then exit;
+  if not exprTypes.TryGetValue (node, result) then
+    if not typeNodes.TryGetValue (node, result) then
+      result := nil;
 end;
 
 function TSemantics.symbolOf (node: CmmBasic): TSymbol;
