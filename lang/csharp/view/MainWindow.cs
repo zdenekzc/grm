@@ -113,14 +113,21 @@ namespace SharpView
          rightSplit.Orientation = Orientation.Vertical;
          rightSplit.Panel1.Controls.Add (sourceTabs);
          rightSplit.Panel2.Controls.Add (propertyTable);
-         rightSplit.SplitterDistance = 720;
 
          var outerSplit = new SplitContainer ();
          outerSplit.Dock = DockStyle.Fill;
          outerSplit.Orientation = Orientation.Vertical;
          outerSplit.Panel1.Controls.Add (treeTabs);
          outerSplit.Panel2.Controls.Add (rightSplit);
-         outerSplit.SplitterDistance = 220;
+
+         /* Nested WinForms splitters need their final parent size. Setting
+          * their distances during construction can squeeze the editors into
+          * a narrow strip, especially with a small left panel. */
+         Shown += delegate {
+            outerSplit.SplitterDistance = 160;
+            rightSplit.SplitterDistance = Math.Max (200,
+               rightSplit.Width - 300);
+         };
 
          var status = new StatusStrip ();
          status.Items.Add (statusLabel);
