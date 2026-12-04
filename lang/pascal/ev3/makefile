@@ -2,6 +2,7 @@
 #
 #   make        vygeneruje ev3pas_parser.py + ev3pas_product.py
 #   make run    přeloží examples/example.pas (instrukce + .rbf + p2c.cpp)
+#   make view   spustí PyQt IDE view/view-ev3.py (EV3 menu, F5 = compile)
 #   make clean  smaže vygenerované soubory a výstupy
 
 ev3pas_parser.py: gen_parser.py ev3pas.g
@@ -12,8 +13,11 @@ run: ev3pas_parser.py
 	mv examples/example_instr.txt examples/example.rbf \
 	   examples/example_p2c.cpp . 2>/dev/null || true
 
+view: ev3pas_parser.py
+	python3 view/view-ev3.py
+
 clean:
 	rm -f ev3pas_parser.py ev3pas_product.py \
 	      example_instr.txt example.rbf example_p2c.cpp
 
-.PHONY: run clean
+.PHONY: run view clean
