@@ -95,7 +95,7 @@ rust skip it because their `error ()` raises instead (see
 **pascal** still has an incomplete runtime: the generated Pascal parser
 is `class (Lexer)` but `lang/pascal/` has no source lexer with
 `nextToken`/`mark`/`rewind` (`textio.pas` only does data I/O —
-`binio.pas` itself now compiles with `fpc -S2`; `lang/pascal/gibbon/pas/lex0.pas`
+`binio.pas` itself now compiles with `fpc -S2`; gibbon's `other/pascal/pas/lex0.pas`
 is the best base for an adapter). That package reports SKIP with the
 reason. For cpp, `lang/cpp/utils/parser_lexer.h` adapts `EnvInput` to
 the generated parser (queued `nextToken`, `readIdent` from `tokenKind`);

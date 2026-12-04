@@ -28,9 +28,9 @@ getTokenFileInx/Line/Col (), error (), stop ()
 `pparser.py` (Pascal) generuje `Parser = class (TTextInput)` a čeká
 `TokenKind`, `TokenText`, `NextToken`, `Mark`, `Rewind`, `ReadIdent`,
 `ReadNumber`, `CheckSeparator`, `Error`. Pozor: `pascal/textio.pas` je
-datové I/O (`TToken`/`GetToken`/`IdentTxt`), ne zdrojový lexér — vhodný
-základ pro adaptaci je `pascal/gibbon/pas/lex0.pas` (globální
-`sy`/`GetSymbol`, bez `mark`/`rewind`).
+datové I/O (`TToken`/`GetToken`/`IdentTxt`), ne zdrojový lexér; originál
+lexéru (gibbon `lex0.pas`) zůstává v `/abc/gibbon/other/pascal/pas/`,
+kopie z `lang/pascal/` byla odstraněna.
 
 ## Inventář
 
@@ -47,13 +47,11 @@ základ pro adaptaci je `pascal/gibbon/pas/lex0.pas` (globální
 | `java/view/` | gibbon `other/mix/java-view/` | Swing mini IDE (editor, strom, tabulka, překlad přes `javax.tools`) | `javac -d out src/jview/*.java` projde; `build.xml` odkazuje na chybějící `nbproject/build-impl.xml` |
 | `js/textio.js` | **`/abc/grm/lang/js/`** (nový port `textio.vala`) | současné API pro `cparser.py --js`: `Lexer` + `Output`, `tokenKind`/`tokenTxt`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuoted*` | **přímo použitelné**; `tests/test_parser_in_js.py` |
 | `js/view/` | gibbon `other/mix/js/jsview.html,jsview.py`, přepsáno | prohlížečové mini IDE (EasyUI + ACE editor + stromy Classes/AST + Properties) nad generovaným JS parserem; Parser output přes `product.py` (reálné predikáty) | `cd lang/js/view && make run`, otevřít `http://localhost:1234/jsview.html`; EasyUI/ACE z CDN |
-| `pascal/textio.pas` | gibbon `other/mix/pas-parser/` | datové I/O (`TToken`, `GetToken`, `IdentTxt`/`NumberTxt`/`StringTxt`), **ne** zdrojový lexér: nemá `NextToken`/`Mark`/`Rewind` | pro `pparser.py` to nestačí — zdrojový lexér chybí; základ pro adaptaci viz `pascal/gibbon/pas/lex0.pas` |
+| `pascal/textio.pas` | gibbon `other/mix/pas-parser/` | datové I/O (`TToken`, `GetToken`, `IdentTxt`/`NumberTxt`/`StringTxt`), **ne** zdrojový lexér: nemá `NextToken`/`Mark`/`Rewind` | pro `pparser.py` to nestačí — zdrojový lexér chybí; originál `lex0.pas` je v gibbonu `other/pascal/pas/` |
 | `pascal/binio.pas` | **`/abc/grm/lang/pascal/`** (ne gibbon) | binární I/O, na kterém `textio.pas` stojí | gibbon verze nešla přeložit (`adr^` nad `Pointer`, `PChar` u ShortString); tato FPC verze projde |
-| `pascal/main.pas`, `makefile`, `translate.sh` | tamtéž | kostra programu a build pro `pas_parser`/`pas_product` | cesty v `makefile`/`translate.sh` míří na gibbon `view/`; upravit na `../../../grm` a `../../pas.g` |
-| `pascal/view/` | gibbon `other/mix/pascal-view/` | Lazarus mini IDE | `lexerunit.pas` je jen stub (prázdné metody); `../textio.pas` je datové I/O, zdrojový lexér v `lang/pascal/` chybí (základ viz `pascal/gibbon/pas/lex0.pas`) |
-| `pascal/gibbon/pas/` | **gibbon `other/pascal/pas/`** | `lex0.pas` (1 628 řádků): skutečný lexer pro Pascal i C++ (`TSymbol`, `GetSymbol`, `CheckSymbol`, `IdentVal`/`NumberVal`/`StringVal`), plus front-end `comp0`/`decl0`/`expr0`/`stat0`/`type0`; závisí na `fil0.pas`/`dir0.pas` (součástí) | globální API, bez `class Lexer` a bez `mark`/`rewind`; základ pro Pascal runtime, nutná adaptace |
-| `pascal/gibbon/cpp_p/` | **gibbon `other/pascal/cpp_p/`** | tentýž C++ front-end přepsaný do Pascalu (`cdecl0`, `cexpr0`, `cstat0`) nad `Lex0` | referenční parser, ne runtime pro grm parser |
-| `pascal/gibbon/lib/` | **gibbon `other/pascal/lib/`** | původní `textio.pas` + `binio.pas` z gibbonu (liší se od `pascal/textio.pas`/`binio.pas`) | datové I/O, ne zdrojový lexér |
+| `pascal/p2c/` | **gibbon `view/pas/p2c.py` + `pas2c.g`**, adaptováno | převodník Pascal → C: parser generovaný z `lang/pas.g` (toparser), produkt `P2C` nad `code/output.py`; `make run` převede `examples/idedemo.pas` | funkční; `make dialect` zkombinuje i pas2c.g (C-like dialekt, experimentální — `{}` těla kolidují s Pascal komentáři v lexeru); detaily v `pascal/README.md` |
+| `pascal/sem/` | **gibbon `view/pas/pas_comp.py`**, převzato bez změn | sémantika pro pas.g: `Compiler` (subclass parseru) staví symbolové tabulky (`global_scope`, `display`, `lookup`), spouští přes `<execute>` direktivy | funguje s naším pas.g rovnou; `make run` vypíše deklarovaná kvalifikovaná jména |
+| `pascal/view/` | gibbon `other/mix/pascal-view/` | Lazarus mini IDE | `lexerunit.pas` je jen stub (prázdné metody); `../textio.pas` je datové I/O, zdrojový lexér v `lang/pascal/` chybí (originál viz gibbon `other/pascal/pas/lex0.pas`) |
 | `rust/textio.rs` | **`/abc/grm/lang/rust/`** (nový port `textio.vala`) | současné API pro `cparser.py --rust`: `Lexer` + `Output`, `tokenKind`/`tokenTxt`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuoted*` | **přímo použitelné**; `tests/test_parser_in_rust.py`; `lang/rust/view` je nad ním postavené terminálové IDE (gibbon kostra `lexer.rs`/`example*.rs` byla odstraněna) |
 | `vala/lexer.vala` | gibbon `other/mix/vala-view/` | Vala lexer, starší API (`tokenKind` jako int, `tokenText`, `readIdentifier`) | nutná adaptace na `tokenTxt`/`TokenKind`/`translate` |
 | `vala/textio.vala` | **`/abc/grm/lang/vala/`** (ne gibbon) | současný Vala lexer: `TokenKind`, `tokenTxt`, `translate`, `mark`/`rewind` | **přímo použitelné** s `cparser.py --vala` |
@@ -73,7 +71,7 @@ základ pro adaptaci je `pascal/gibbon/pas/lex0.pas` (globální
 | Java | `lang/java/textio.java` | nový port `textio.vala` do Javy (package `parserin`), aktuální API; `tests/test_parser_in_java.py` (javac/java) |
 | Rust | `lang/rust/textio.rs` | nový port `textio.vala` do Rustu, aktuální API; `tests/test_parser_in_rust.py` (rustc); `lang/rust/view` je nad ním postavené terminálové IDE |
 | JS | `lang/js/textio.js` | nový port `textio.vala` do JavaScriptu, aktuální API; `tests/test_parser_in_js.py` (node); `lang/js/view` je nad ním postavené EasyUI IDE v prohlížeči |
-| Pascal | `lang/pascal/gibbon/pas/lex0.pas` | globální `sy`/`GetSymbol`, bez `mark`/`rewind`; `lang/pascal/textio.pas` je jen datové I/O, takže class runtime pro generovaný parser ještě chybí |
+| Pascal | `gibbon other/pascal/pas/lex0.pas` (originál) | globální `sy`/`GetSymbol`, bez `mark`/`rewind`; `lang/pascal/textio.pas` je jen datové I/O, takže class runtime pro generovaný parser ještě chybí; Python cesta funguje přes `code/lexer.py` (`tests/test_parser_in.py`, `lang/pascal/p2c`, `lang/pascal/sem`) |
 
 Původní gibbon lexery pro JS a Rust (`token`/`tokenText`,
 `readIdentifier`) byly nahrazené novými porty `textio.vala`
