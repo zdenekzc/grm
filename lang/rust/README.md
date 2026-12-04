@@ -58,6 +58,13 @@ Vala (referenční C-like backend).
   zvýrazňováním C--, Parser output přes `product.py`, paleta příkazů a
   vzhled v paletě Zed. Build: `cd lang/rust/view && make`; ovládání a
   detaily jsou v `view/README.md`.
+- `cursive-view/` — totéž jako `view/`, ale postavené na knihovně
+  **cursive** (crossterm backend, žádné nativní ncurses): panely
+  Classes / AST / Properties, editor jako vlastní `View`, Properties se
+  dá schovat (`Ctrl-P → Toggle`, `HideableView`), stav v `Arc<Mutex>`,
+  protože cursive vyžaduje Send+Sync views. Build: `cd
+  lang/rust/cursive-view && make` (první build stáhne crate z crates.io);
+  ovládání je v `cursive-view/README.md`.
 - Rust enumy mají navíc `Debug` (potřebuje je `properties ()` ve
   `view_introspect.rs`).
 
@@ -91,6 +98,15 @@ Textové IDE:
 cd lang/rust/view
 make
 ./rust-view.bin --parse ../../../tests/parsers/cmm_demo.cc
+# nebo: sh run-example.sh tests/parsers/cmm_demo.cc --parse
+```
+
+Cursive IDE (totéž na knihovně cursive):
+
+```sh
+cd lang/rust/cursive-view
+make
+./target/release/cursive-view --parse ../../../tests/parsers/cmm_demo.cc
 # nebo: sh run-example.sh tests/parsers/cmm_demo.cc --parse
 ```
 

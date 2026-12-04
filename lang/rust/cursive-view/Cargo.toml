@@ -1,0 +1,12 @@
+[package]
+name = "cursive-view"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# cursive s crossterm backendem: čistě Rust, bez ncurses-devel;
+# vzhled (One Dark / Zed) se nastavuje vlastní paletou v main.rs.
+[dependencies.cursive]
+version = "0.21"
+default-features = false
+features = ["crossterm-backend"]
