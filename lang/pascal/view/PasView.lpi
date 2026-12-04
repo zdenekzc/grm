@@ -2,7 +2,7 @@
 <CONFIG>
   <ProjectOptions>
     <Version Value="11"/>
-    <PathDelim Value="\"/>
+    <PathDelim Value="/"/>
     <General>
       <SessionStorage Value="InProjectDir"/>
       <MainUnit Value="0"/>
@@ -25,27 +25,15 @@
       <FormatVersion Value="2"/>
       <Modes Count="0"/>
     </RunParams>
-    <RequiredPackages Count="6">
+    <RequiredPackages Count="2">
       <Item1>
-        <PackageName Value="TurboPowerIPro"/>
+        <PackageName Value="SynEdit"/>
       </Item1>
       <Item2>
-        <PackageName Value="SynEdit"/>
-      </Item2>
-      <Item3>
-        <PackageName Value="pascalscript"/>
-      </Item3>
-      <Item4>
-        <PackageName Value="LazControls"/>
-      </Item4>
-      <Item5>
-        <PackageName Value="RunTimeTypeInfoControls"/>
-      </Item5>
-      <Item6>
         <PackageName Value="LCL"/>
-      </Item6>
+      </Item2>
     </RequiredPackages>
-    <Units Count="6">
+    <Units Count="5">
       <Unit0>
         <Filename Value="PasView.lpr"/>
         <IsPartOfProject Value="True"/>
@@ -64,31 +52,26 @@
         <UnitName Value="LexerUnit"/>
       </Unit2>
       <Unit3>
-        <Filename Value="parserunit.pas"/>
-        <IsPartOfProject Value="True"/>
-        <UnitName Value="parserUnit"/>
-      </Unit3>
-      <Unit4>
         <Filename Value="pas_parser.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="Pas_Parser"/>
-      </Unit4>
-      <Unit5>
+      </Unit3>
+      <Unit4>
         <Filename Value="pas_product.pas"/>
         <IsPartOfProject Value="True"/>
         <UnitName Value="Pas_Product"/>
-      </Unit5>
+      </Unit4>
     </Units>
   </ProjectOptions>
   <CompilerOptions>
     <Version Value="11"/>
-    <PathDelim Value="\"/>
+    <PathDelim Value="/"/>
     <Target>
       <Filename Value="PasView"/>
     </Target>
     <SearchPaths>
       <IncludeFiles Value="$(ProjOutDir)"/>
-      <UnitOutputDirectory Value="lib\$(TargetCPU)-$(TargetOS)"/>
+      <UnitOutputDirectory Value=".build/lib/$(TargetCPU)-$(TargetOS)"/>
     </SearchPaths>
     <Linking>
       <Options>

@@ -49,12 +49,8 @@ object MainForm: TMainForm
       Width = 197
       Align = alLeft
       TabOrder = 0
-      Items.Data = {
-        F9FFFFFF020001000000FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF010000000000
-        000001050000004974656D30FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF01000000
-        0000000001050000004974656D31FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF0000
-        00000000000000050000004974656D32
-      }
+      ReadOnly = True
+      OnSelectionChanged = TreeViewSelectionChanged
     end
     object TabControl: TPageControl
       Left = 203
@@ -573,20 +569,18 @@ object MainForm: TMainForm
         end
       end
     end
-    object PropertyGrid: TTIPropertyGrid
+    object PropertyGrid: TStringGrid
       Left = 1329
       Height = 676
       Top = 1
       Width = 270
       Align = alRight
-      Anchors = [akTop, akRight]
-      CheckboxForBoolean = True
-      DefaultValueFont.Color = clWindowText
-      Filter = [tkInteger, tkChar, tkEnumeration, tkFloat, tkSet, tkMethod, tkSString, tkLString, tkAString, tkWString, tkVariant, tkArray, tkRecord, tkInterface, tkClass, tkObject, tkWChar, tkBool, tkInt64, tkQWord, tkDynArray, tkInterfaceRaw, tkProcVar, tkUString, tkUChar, tkHelper, tkFile, tkClassRef, tkPointer]
-      Indent = 16
-      NameFont.Color = clWindowText
-      TIObject = Edit
-      ValueFont.Color = clMaroon
+      ColCount = 2
+      DefaultColWidth = 130
+      FixedCols = 0
+      RowCount = 1
+      Options = [goFixedVertLine, goFixedHorzLine, goVertLine, goHorzLine, goColSizing, goRowSelect, goSmoothScroll]
+      TabOrder = 3
     end
     object LeftSplitter: TSplitter
       Left = 198
@@ -639,19 +633,12 @@ object MainForm: TMainForm
     end
     object CompileMenu: TMenuItem
       Caption = '&Compile'
-      object RunMenuItem: TMenuItem
-        Caption = '&Run'
+      object ParseMenuItem: TMenuItem
+        Caption = '&Parse'
         ShortCut = 120
-        OnClick = RunMenuItemClick
+        OnClick = ParseMenuItemClick
       end
     end
-  end
-  object Script: TPSScript
-    CompilerOptions = []
-    Plugins = <>
-    UsePreProcessor = False
-    Left = 552
-    Top = 712
   end
   object PascalSyntax: TSynPasSyn
     Enabled = False

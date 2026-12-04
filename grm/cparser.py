@@ -721,6 +721,86 @@ class CParser (ToParser) :
        self.put_func_end ()
        self.empty_line ()
 
+   def auxMethodsPascal (self, grammar, type) :
+       # properties/subitems/type_name pro stromy AST (lang/pascal/view), jako auxMethodsVala
+       cls = type.type_name
+       super_name = type.super_type.type_name if type.super_type != None else ""
+       virtual = super_name == ""
+       override = super_name != ""
+
+       self.put_func ("properties", cls = cls, virtual = virtual, override = override)
+       self.put_param ("prop", "PropertyIfc")
+       self.put_func_body ()
+       if override :
+          self.putLn ("inherited properties (prop);")
+       for field in type.field_list :
+          name = field.field_name
+          q = self.quote (name)
+          if field.is_list and name == "items" :
+             continue   # seznam se vypisuje v subitems
+          if field.is_bool :
+             self.putLn ("prop.add_bool (" + q + ", self." + name + ");")
+          elif field.is_enum :
+             self.putLn ("prop.add_string (" + q + ", GetEnumName (TypeInfo (" + field.field_type +
+                         "), ord (self." + name + ")));")
+          elif field.is_str :
+             self.putLn ("prop.add_string (" + q + ", self." + name + ");")
+          elif field.is_int or field.is_short or field.is_ushort or field.is_tiny or field.is_utiny or \
+               field.is_long or field.is_ulong or field.is_uint :
+             self.putLn ("prop.add_int (" + q + ", self." + name + ");")
+          elif field.is_list :
+             self.putLn ("prop.add_int (" + q + ", length (self." + name + "));")
+          elif field.field_type in grammar.struct_dict :
+             self.putLn ("prop.add_pointer (" + q + ", self." + name + ");")
+          else :
+             self.putLn ("prop.add_unknown (" + q + ");")
+       self.put_func_end ()
+
+       self.put_func ("subitems", cls = cls, virtual = virtual, override = override)
+       self.put_param ("tree", "TreeIfc")
+       has_items = False
+       for field in type.field_list :
+          if field.is_list and field.field_name == "items" :
+             has_items = True
+       if has_items :
+          self.put_local ("int", "i")
+       self.put_func_body ()
+       if override :
+          self.putLn ("inherited subitems (tree);")
+       # poduzly: ukazatele na struktury (ne skryte zpetne odkazy), prvky seznamu items
+       for field in type.field_list :
+          if field.hidden or field.is_list :
+             continue
+          if field.field_type in grammar.struct_dict :
+             name = field.field_name
+             self.putLn ("if self." + name + " <> nil then tree.add (" + self.quote (name) + ", self." + name + ");")
+       if has_items :
+          self.putLn ("for i := 0 to high (self.items) do tree.add ('item', self.items [i]);")
+       self.put_func_end ()
+
+       self.put_func ("type_name", type = "string", cls = cls, virtual = virtual, override = override)
+       self.put_func_body ()
+       self.putLn ("result := " + self.quote (cls) + ";")
+       self.put_func_end ()
+       self.empty_line ()
+
+   def declareAuxInterfacesPascal (self, grammar) :
+       "TreeIfc/PropertyIfc pro Pascal (abstraktni tridy)"
+       self.putLn ("TreeIfc = class")
+       self.putLn ("public")
+       self.putLn ("   procedure add (name: string; value: " + self.base_name + "); virtual; abstract;")
+       self.putLn ("end;")
+       self.putLn ()
+       self.putLn ("PropertyIfc = class")
+       self.putLn ("public")
+       self.putLn ("   procedure add_int (name: string; value: int64); virtual; abstract;")
+       self.putLn ("   procedure add_bool (name: string; value: boolean); virtual; abstract;")
+       self.putLn ("   procedure add_string (name: string; value: string); virtual; abstract;")
+       self.putLn ("   procedure add_pointer (name: string; value: " + self.base_name + "); virtual; abstract;")
+       self.putLn ("   procedure add_unknown (name: string); virtual; abstract;")
+       self.putLn ("end;")
+       self.putLn ()
+
    def implementAuxMethods (self, grammar) :
        # properties/subitems/type_name jako ve starem cmm_data.cpp
        for type in grammar.struct_list :
@@ -1030,6 +1110,8 @@ class CParser (ToParser) :
        # put_method_declarations, ktere pro vala funkce z tridy vypisuje
        if self.vala and self.old_aux :
           self.auxMethodsVala (grammar, type)
+       if self.pascal and self.old_aux :
+          self.auxMethodsPascal (grammar, type)
 
        self.put_method_declarations (type.type_name)
 
@@ -2221,7 +2303,7 @@ class CParser (ToParser) :
        self.putLn ("interface")
        self.empty_line ()
 
-       self.putLn ("uses LexerUnit;")
+       self.putLn ("uses LexerUnit, TypInfo;   { TypInfo: GetEnumName (properties) }")
        self.empty_line ()
 
        self.putLn ("type")
@@ -2235,6 +2317,10 @@ class CParser (ToParser) :
        for type in grammar.struct_list :
            self.putLn (type.type_name + " = class;")
        self.putLn ()
+
+       # TreeIfc/PropertyIfc pro stromy AST (lang/pascal/view)
+       if self.old_aux :
+          self.declareAuxInterfacesPascal (grammar)
 
        # self.basicClass ()
        self.declareParser (grammar)

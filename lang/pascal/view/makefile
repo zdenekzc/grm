@@ -2,9 +2,10 @@
 #
 #   make          vygeneruje pas_parser.pas, pas_product.pas a prelozi pastest (fpc)
 #   make test     pastest na ../p2c/examples/*.pas (parse) a vypis produktu
+#   make view     IDE PasView (lazbuild PasView.lpi; spusteni: ./PasView [soubor.pas])
 #   make clean    smaze vygenerovane soubory a binarky
 #
-# Potrebuje: python3, fpc (Free Pascal).
+# Potrebuje: python3, fpc (Free Pascal), pro view Lazarus (lazbuild, LCL, SynEdit).
 
 FPC = fpc -Mobjfpc -Sh -FU.build -o
 
@@ -21,7 +22,10 @@ test: pastest
 	./pastest ../p2c/examples/*.pas
 	./pastest -p ../p2c/examples/testio.pas > .build/testio.out && echo "  OK    product (.build/testio.out)"
 
-clean:
-	rm -rf .build pastest pas_parser.pas pas_product.pas
+view: pas_parser.pas pas_product.pas
+	lazbuild -q PasView.lpi
 
-.PHONY: build test clean
+clean:
+	rm -rf .build pastest PasView pas_parser.pas pas_product.pas
+
+.PHONY: build test view clean
