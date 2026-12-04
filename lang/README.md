@@ -40,7 +40,7 @@ kopie z `lang/pascal/` byla odstraněna.
 | `cpp/utils/` | **cstencils `utils/`** (shodné s `/abc/boef/utils` a `/abc/cecko/gram`) + `parser_lexer.h`, `ioexception.h` | současné C++ API: `TextInput`/`RewindInput`, `EnvInput : TextInput`, `EnvOutput`, `TextOutput`; `tokenKind`/`tokenTxt`/`tokenVal`/`tokenSym`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuoted*`, `toString`, `send`, `putChar`, `putString`, `style_*`; `parser_lexer.h` je adaptér pro generovaný parser (queued `nextToken`, `readIdent` z `tokenKind`, volitelný stub `CmmBasic` přes `-DPARSER_BASIC_STUB`) | **přímo použitelné** pro `cparser --cpp` (`--lexer parser_lexer.h --lexer-class ParserLexer --mark-type "InputItem *"`); `tests/test_parser_in_cpp.py`; `textio.cc` má opravy pro replay (`pick` volá `translate`, `rewind` použije `pick`, `retrieve` je protected), `cparser.py` vypisuje přesné texty víceznakových separatorů kvůli replayi |
 | `csharp/lexer.cs` | gibbon `other/learn/pw-builder/Builder/Lexer.cs` | kompletní C# lexer (ident, čísla, reálná čísla, znaky, řetězce, komentáře), starší API `token`/`tokenText`/`readIdentifier` | nutná adaptace na `tokenTxt`/`tokenKind`/`readIdent`/`processSeparator` |
 | `csharp/textio.cs` | **`/abc/grm/lang/csharp/`** (nový port `textio.vala`) | současné API pro `cparser.py --csharp`: `tokenKind`/`tokenTxt`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuotedString`, `readQuotedCharAsString`, `Output` | **přímo použitelné**; `tests/test_parser_in_csharp.py` |
-| `csharp/view/` | gibbon `other/mix/csharp-view/` | WinForms mini IDE (editor, strom, PropertyGrid, CodeDom); `Parser0` je ruční demo | `mcs` projde bez `Output.cs` a bez generovaných `pas_parser.cs`/`pas_product.cs`; GUI potřebuje X/Mono |
+| `csharp/view/` | gibbon `other/mix/csharp-view/`, přepracováno | WinForms mini IDE **SharpView** nad parserem z `cmm.g`: záložky zdrojů, stromy Classes/AST a Properties přes reflexi veřejných polí AST, skoky na řádek, Parser output přes `product.py` (reálné predikáty) | `cd lang/csharp/view && make`; `make run` nebo `sh run-example.sh --parse`; vyžaduje `mcs`/`mono` a X; `xbuild SharpView.csproj` také projde |
 | `java/lexer.java` | gibbon `other/learn/java-gitlab/.../Lexer.java` | minimální Java lexer (ident, číslo, separator) | jen demonstrace, neplnohodnotný lexer pro C-- |
 | `java/textio.java` | **`/abc/grm/lang/java/`** (nový port `textio.vala`/`textio.cs`) | současné API pro `cparser.py --java`: `Lexer` + `Output` v package `parserin`, `tokenKind`/`tokenTxt`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuoted*` | **přímo použitelné**; `tests/test_parser_in_java.py` |
 | `java/java-parser/` | **`/abc/java-parser/`** | ručně psaný parser **jazyka Java** (`package cacao.src`; `ClassDef`, `PackageDef`, `Decl`, `Expr`, `Stat`), kompletnější scanner v `Lex.java` (`sy`/`val`/`nextSymbol`) | kostra pro Javu (ne C--): `readChar ()` je prázdné, `buf` se nevytváří, `error ()` je no-op; reference pro scanner, runtime je `java/textio.java` |
@@ -79,8 +79,9 @@ Původní gibbon lexery pro JS a Rust (`token`/`tokenText`,
 (`lang/js/textio.js`, `lang/rust/textio.rs`). `java/java-parser/`
 (z `/abc/java-parser`) je kostra parseru jazyka Java; jako reference
 scanneru zůstává, runtime pro C-- je `java/textio.java`. Projekty
-`java-view` a `csharp-view` jsou použitelné jako malá IDE samy o sobě;
-generovaný parser v nich ale není zapojený.
+`java/view` a `csharp/view` jsou použitelné jako malá IDE samy o sobě.
+C# varianta má generovaný parser z `cmm.g` zapojený v **Parse C--**;
+Java varianta zůstává původní ukázkou bez tohoto napojení.
 
 ## Vala: parser + view
 
@@ -97,13 +98,27 @@ nextToken / parse_module_decl` a výsledek produktu vypíše na kartu
 `Parser output`. Pro `program Demo; begin end.` je výstup
 `programDemo;beginend.` (stejný jako `pas_program.expected`).
 
+## C#: parser + view
+
+```sh
+cd lang/csharp/view
+make
+./run-example.sh --parse
+```
+
+Vygenerovaný C# parser s runtime `csharp/textio.cs` ověřuje také
+`python3 tests/test_parser_in_csharp.py` (5/5 ukázek). Ve view naparsováný
+AST se zobrazí přes reflexi, protože C# AST nemá generované introspekční
+metody `subitems()` a `properties()` jako Vala/C++. Pro plný Parser output
+se používá společný `lang/vala/view/product.py` s reálnými predikáty;
+při jeho nedostupnosti slouží lokální C# produkt jako záloha.
+
 ## Ověření při kopírování (2026-11-27)
 
 ```
 javac -d /tmp/jview-out lang/java/view/src/jview/*.java        # rc=0
-mcs -r:System.Windows.Forms -r:System.Drawing \
-    lang/csharp/view/{Lexer,Parser,MainWindow,MainWindow.Designer,Program}.cs \
-    lang/csharp/view/Properties/AssemblyInfo.cs                # rc=0 (bez Output.cs)
+cd lang/csharp/view && make                                   # rc=0 (mcs/mono)
+cd lang/csharp/view && xbuild SharpView.csproj                # rc=0
 valac -C lang/vala/textio.vala                                 # rc=0 (2 warningy)
 cd lang/pascal && fpc -Fu. -Mdelphiunicode textio.pas          # rc=0 (27 warningů)
 fpc -Fu. -Mdelphiunicode pas_parser.pas                        # pparser: nil u string pole

@@ -1,4 +1,5 @@
 #!/bin/sh
-python ../../view/grm/cparser.py ../../view/pas/pas.g  --csharp --ns SharpView --code pas_parser.cs
-python ../../view/grm/cproduct.py ../../view/pas/pas.g --csharp --ns SharpView --code pas_product.cs
-xbuild SharpView.csproj
+# Compatibility wrapper for the original SharpView build script.
+set -e
+cd "$(dirname "$0")"
+exec make "$@"

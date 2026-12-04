@@ -1,6 +1,4 @@
 #!/bin/sh
-rm pas_parser.cs
-rm pas_product.cs
-
-rm -rf bin
-rm -rf obj
+set -e
+cd "$(dirname "$0")"
+exec make clean

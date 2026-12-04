@@ -324,14 +324,16 @@ class CProduct (CodeOutput) :
        self.send (self.actual_object)
 
        if self.actual_field != "" :
-          self.put (self.arrow + self.actual_field)
+          self.put (self.arrow + self.fieldItem (grammar, self.actual_owner_type,
+                                                 self.actual_field))
           dst = item.rule_ref.rule_type if item.rule_ref != None else ""
           src = self.fieldType (grammar, self.actual_owner_type, self.actual_field)
           if dst != "" and src != "" and dst != src and \
                 self.isTypeDerived (grammar, dst, src) :
              self.put (self.arrow + "conv_" + dst + " ()")
        elif item.variable :
-          self.put (self.arrow + item.variable)
+          self.put (self.arrow + self.fieldItem (grammar, self.lastOwner (),
+                                                 item.variable))
           # a stored field usually has the base type (CmmDeclarator *),
           # but send_<rule> wants the concrete rule type
           dst = ""
@@ -867,6 +869,13 @@ class CProduct (CodeOutput) :
                  # dynamically typed: no cast (and no C-style cast syntax)
                  self.incIndent ()
                  self.putLn (self.access + "send_" + artificial.call_name + " (param);")
+                 self.decIndent ()
+              elif self.csharp :
+                 # Managed references use the generated conversion method,
+                 # not a C pointer cast.
+                 self.incIndent ()
+                 self.putLn (self.access + "send_" + artificial.call_name +
+                             " (param.conv_" + artificial.struct_name + " ());")
                  self.decIndent ()
               else :
                  self.incIndent ()

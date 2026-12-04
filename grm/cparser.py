@@ -278,7 +278,7 @@ class CParser (ToParser) :
        self.selectBranch (grammar, tree, 1, "")
 
        self.put_if ()
-       if self.rust :
+       if self.rust or self.csharp or self.java :
           # "separator" is a grammar symbol (the parser's token), not a
           # field of the scanner
           self.send (self.access + "token" + self.equal + self.symbolItem ("separator"))
@@ -1232,7 +1232,7 @@ class CParser (ToParser) :
    def declareTranslate (self) :
        # Vala: Lexer.nextToken () calls the virtual translate ();
        # the generated parser overrides it
-       self.put_func ("translate", cls = self.class_name, override = self.vala or self.pascal)   # Lexer.translate is virtual
+       self.put_func ("translate", cls = self.class_name, override = self.vala or self.pascal or self.csharp)   # Lexer.translate is virtual
        self.put_func_body ()
 
        self.put_if ()

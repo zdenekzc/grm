@@ -21,6 +21,14 @@ __pycache__/
 .kate-swp
 .swp
 
+# csharp-view: generated parser/product and executable (make, make clean)
+lang/csharp/view/cmm_parser.cs
+lang/csharp/view/cmm_product.cs
+lang/csharp/view/sharp-view.exe
+lang/csharp/view/sharp-view.exe.mdb
+lang/csharp/view/sharp-view.exe.config
+lang/csharp/view/obj/
+
 # vala-view: generated parsers (make/translate-cmm.sh, make clean)
 lang/vala/view/cmm_parser.vala
 lang/vala/view/cmm_product.vala
