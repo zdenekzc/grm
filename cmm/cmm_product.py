@@ -873,14 +873,11 @@ class Product (Output) :
          self.send_expr (param.inner_name)
       elif param.kind == compoundName:
          self.send_expr (param.left)
-         self.send_expr (param.left)
          self.style_no_space ()
          self.send ("::")
          self.style_no_space ()
          self.send_expr (param.right)
       elif param.kind == templateName:
-         self.send_expr (param.left)
-         self.send_expr (param.left)
          self.send_expr (param.left)
          self.send_template_arg_list (param.template_args)
       elif param.kind == intValue:
