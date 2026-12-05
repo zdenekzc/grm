@@ -511,10 +511,11 @@ class CodeOutput (Output) :
        if self.csharp or self.java or self.vala:
           self.send ("public")
 
-       if func_obj.inline :
-          if self.cpp :
-             if not with_cls :
-                self.send ("inline")
+       # "inline" se do vysledku za C++ nedava: tela metodu teto kategorie se pisi
+       # do zdrojoveho souboru (put_method_implementations) a inline deklarovana
+       # funkce musi byt k dispozici v kazdem prekladovem jednicce, ktera ji pouziva
+       # (jinak zbyde nevyresena reference). Drive tela sloucila s deklaraci v telu
+       # tridy, kde bylo "inline" na miste.
 
        if func_obj.virtual :
           if self.cpp :
@@ -529,7 +530,8 @@ class CodeOutput (Output) :
           if self.csharp or self.vala :
              self.send ("override")
           elif self.cpp :
-             # out-of-class definitions must not repeat "virtual"
+             # ve tride zna "override" slozny predpis, generator ho zna jako
+             # virtual; mimo tridu se opakovat nesmi (definice mimo tela tridy)
              if not with_cls :
                 self.send ("virtual")
 
@@ -744,7 +746,7 @@ class CodeOutput (Output) :
            if isinstance (func_obj, Function) :
                  if self.csharp or self.java or self.vala or self.js or self.rust :
                     self.put_func_implementation (func_obj)
-                 elif func_obj.inline and not self.pascal :
+                 elif func_obj.inline and not self.pascal and not self.cpp :
                     self.put_func_implementation (func_obj)
                  else :
                     self.put_func_declaration (func_obj)
@@ -754,7 +756,13 @@ class CodeOutput (Output) :
           cls_obj = self.code.item_dict [cls_name]
           for func_obj in cls_obj.item_list :
               if isinstance (func_obj, Function) :
-                    if not func_obj.inline or self.pascal :
+                    # C++: tela "inline" metodu nepiseme do tela tridy, ale do
+                    # zdrojoveho souboru - jmeno metody, ktera je v tride
+                    # deklarovana az za telelem, by se jinak ve volanim z
+                    # predchoziho tela nenavaze (cmm hlasi volani jako volani
+                    # volne funkce; generovane C pak odkazuje na K_method
+                    # nespravnou cestou)
+                    if self.pascal or self.cpp or not func_obj.inline :
                        self.put_func_implementation (func_obj, with_cls = True)
 
    # -----------------------------------------------------------------------

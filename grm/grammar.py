@@ -3,6 +3,8 @@
 
 from __future__ import print_function
 
+import re
+
 from lexer import Lexer
 
 # --------------------------------------------------------------------------
@@ -233,6 +235,7 @@ class Struct (object) :
         self.tag_high = ""
         self.subst_name = "" # Rust
         self.skip_decl = "" # Rust
+        self.raw_members = [ ] # deklarace z tela struct, ktere grm jinak nezvlada (Dictionary, metody) - emituji se beze zmeny (--gram-compat)
 
 class Field (object) :
     def __init__ (self) :
@@ -293,6 +296,9 @@ class Grammar (Lexer) :
        # v gramatice jsou #include jen text (napr. v extension { ... });
        # nechtene je zpracovavat jako vstup
        self.ignore_all_includes = True
+       self.option_dict = { }     # gram: options { ... } (jmeno -> hodnota, --gram-compat)
+       self.extension_dict = { }  # gram: extension jmeno { ... } -> seznam #include
+       self.class_members_dict = { } # gram: class Jmeno { ... } -> deklarace clenu
        self.rules = [ ]
        self.multiterminals = [ "identifier",
                                "number",
@@ -488,7 +494,13 @@ class Grammar (Lexer) :
           class_type = self.declareStruct (type_name)
           field = self.findField (class_type, field_name)
           if field == None :
-             enum_name = type_name + field_name.capitalize ()
+             # gram konvence (options tag_remove/conv_func_remove): <Trida>_<pole>
+             # (CmmBasic_kind); jinak grm konvence <Trida><Pole> (CmmBasicKind)
+             if self.option_dict.get ("tag_remove", "") != "" or \
+                   self.option_dict.get ("conv_func_remove", "") != "" :
+                enum_name = type_name + "_" + field_name
+             else :
+                enum_name = type_name + field_name.capitalize ()
              enum_type = self.declareEnumType (class_type, enum_name)
              self.declareEnumValue (enum_type, field_value)
              field = self.declareField (type_name, field_name, enum_name)
@@ -981,6 +993,50 @@ class Grammar (Lexer) :
           self.nextToken ()
        self.error ("; expected")
 
+   # -----------------------------------------------------------------------
+
+   def readRawTokens (self) :
+       "tokeny az do ';' nebo uzaviraci '}' tela (bez nich); vnorene ( [ < { resi"
+       tokens = [ ]
+       depth = 0
+       while not self.isEndOfSource () :
+          text = self.tokenText
+          if depth == 0 and self.isSeparator (';') :
+             self.nextToken ()
+             return tokens
+          if text in ("(", "[", "<", "{") :
+             depth = depth + 1
+          elif text in (")", "]", ">", "}") :
+             if depth > 0 :
+                depth = depth - 1
+                if depth == 0 and text == "}" :
+                   tokens.append (text)
+                   self.nextToken ()
+                   return tokens   # konec inline tela metody
+          tokens.append (text)
+          self.nextToken ()
+       self.error ("; expected")
+       return tokens
+
+   def declarationText (self, tokens) :
+       "tokeny -> text deklarace (normalizace mezer)"
+       text = " ".join (tokens)
+       text = re.sub (r"\(\s+", "(", text)
+       text = re.sub (r"\s+\)", ")", text)
+       text = re.sub (r"<\s+", "<", text)
+       text = re.sub (r"\s+>", ">", text)
+       text = re.sub (r"\s+,", ",", text)
+       text = re.sub (r",\s+", ", ", text)
+       text = re.sub (r"\s+;", ";", text)
+       # dvouznakove operatory rozdelene na dva tokeny (==, &&, ::, ->, ...)
+       operators = r"[+\-*/%=<>!&|^~:]"
+       while True :
+          merged = re.sub (r"(" + operators + r")\s+(" + operators + r")", r"\1\2", text)
+          if merged == text :
+             break
+          text = merged
+       return text
+
    def structMember (self, class_type, type_name) :
        "jeden clen tela struct (gram i grm syntaxe)"
        if self.isKeyword ("enum") :
@@ -1013,8 +1069,10 @@ class Grammar (Lexer) :
 
        if self.isSeparator ('<') and not is_pointer :
           if field_type == "Dictionary" :
-             # Dictionary <K, V> grm neumi - pole dodava rucne psany .inc
-             self.skipToSemicolon ()
+             # Dictionary <K, V> - pole se emituje beze zmeny (--gram-compat,
+             # jako .inc; bez --gram-compat se preskoci); '<' je aktualni token
+             tokens = self.readRawTokens ()
+             class_type.raw_members.append (self.declarationText ([field_type] + tokens) + ";")
              return
           # Sequence < T * > (gram) -> list T
           self.nextToken ()
@@ -1032,7 +1090,12 @@ class Grammar (Lexer) :
        field_name = self.readIdentifier ("Field identifier expected")
 
        if self.isSeparator ('(') :
-          self.skipToSemicolon () # deklarace metody - telo je rucne
+          # deklarace metody (telo je rucne psane) - emituje se beze zmeny
+          # (--gram-compat, jako .inc; bez --gram-compat se preskoci)
+          self.nextToken ()
+          tokens = [field_type] + (["*"] if is_pointer else [ ]) + [field_name, "("] \
+                   + self.readRawTokens ()
+          class_type.raw_members.append (self.declarationText (tokens) + ";")
           return
 
        if self.isSeparator ('=') :
@@ -1458,31 +1521,86 @@ class Grammar (Lexer) :
           self.nextToken ()
        self.error ("} expected")
 
+   def extensionDirective (self, name, base = 0) :
+       " gram: extension jmeno { ... } - zaznamenava #include (lexer je preskoci; --gram-compat) "
+       depth = 1
+       while depth > 0 :
+          if self.isEndOfSource () :
+             self.error ("} expected in extension " + name)
+          if self.isSeparator ('{') :
+             depth = depth + 1
+          elif self.isSeparator ('}') :
+             depth = depth - 1
+          self.nextToken ()
+       includes = self.ignored_include_list [base :]
+       if len (includes) > 0 :
+          old = self.extension_dict.get (name, [ ])
+          self.extension_dict [name] = old + includes
+
+   def classBody (self, name) :
+       " gram: class Jmeno { cleny... } - deklarace (i s inline telem) do class_members_dict (--gram-compat) "
+       members = [ ]
+       while not self.isSeparator ('}') :
+          if self.isEndOfSource () :
+             self.error ("} expected in class " + name)
+          tokens = self.readRawTokens ()
+          if len (tokens) > 0 :
+             members.append (self.declarationText (tokens))
+       self.nextToken () # preskoci '}'
+       old = self.class_members_dict.get (name, [ ])
+       self.class_members_dict [name] = old + members
+
+   def optionsDirective (self) :
+       " gram: options { jmeno = hodnota ; ... } - ulozi do option_dict (--gram-compat) "
+       while not self.isSeparator ('}') :
+          if self.isEndOfSource () :
+             self.error ("} expected in options")
+          name = self.readIdentifier ("Option name expected")
+          self.checkSeparator ('=')
+          if self.isString () :
+             value = self.readString ()
+          elif self.isIdentifier () :
+             value = self.readIdentifier ()
+             if value == "true" :
+                value = True
+             elif value == "false" :
+                value = False
+          elif self.isNumber () :
+             value = int (self.readNumber ())
+          else :
+             self.error ("Option value expected")
+          self.option_dict [name] = value
+          if self.isSeparator (';') :
+             self.nextToken ()
+       self.nextToken () # preskoci '}'
+
    def braceDirective (self) :
        " gram format: struct ..., literals { ... }, group name { ... }, artificial { ... } "
-       if self.isKeyword ("options") : # gram: options { ... } - grm bere volby z CLI
+       if self.isKeyword ("options") : # gram: options { ... } - cte se (viz --gram-compat)
           self.nextToken ()
           self.checkSeparator ('{')
-          self.skipBracesBody ()
+          self.optionsDirective ()
           self.skipSemicolon ()
           return True
 
        if self.isKeyword ("extension") : # gram: extension jmeno { ... }
+          # include v tele se lexer nauci uz pri cteni tokenu za '{' - base snapshot ted
+          base = len (self.ignored_include_list)
           self.nextToken ()
-          self.readIdentifier ("Extension name expected")
+          name = self.readIdentifier ("Extension name expected")
           self.checkSeparator ('{')
-          self.skipBracesBody ()
+          self.extensionDirective (name, base)
           self.skipSemicolon ()
           return True
 
-       if self.isKeyword ("class") : # gram: class Jmeno [: Base] { metody... }
+       if self.isKeyword ("class") : # gram: class Jmeno [: Base] { cleny... }
           self.nextToken ()
-          self.readIdentifier ("Class name expected")
+          name = self.readIdentifier ("Class name expected")
           if self.isSeparator (':') :
              self.nextToken ()
              self.readIdentifier ("Super-type expected")
           self.checkSeparator ('{')
-          self.skipBracesBody ()
+          self.classBody (name)
           self.skipSemicolon ()
           return True
 

@@ -132,6 +132,7 @@ class Lexer (Input) :
        self.monitor = None # object for reporting
 
        self.ignore_all_includes = False # used in view.py by run_cpp
+       self.ignored_include_list = [ ]  # preskocene #include "..." (gram: extension { ... }, --gram-compat)
 
        self.report_directives = False # convert directives to notes
        self.report_comments = False # store comments to notes
@@ -1953,6 +1954,11 @@ class Lexer (Input) :
        # open include file
 
        incl = incl_file_name != None and not self.ignore_all_includes
+
+       if incl_file_name != None and not incl :
+          # ignorovany include (napr. v extension { ... } gramatiky) -
+          # zaznamename jmeno (grammar.py ho cte pro --gram-compat)
+          self.ignored_include_list.append (incl_file_name)
 
        if incl and incl_sys and self.report_includes :
           "report system include"

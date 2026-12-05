@@ -206,6 +206,11 @@ class CProduct (CodeOutput) :
           self.put_func ("send_" + rule.name, cls = self.class_name)
           self.put_param ("param", self.productType (grammar, rule.rule_type))
           self.put_func_body ()
+          # jako gram: assert na vstupni parametr (ukazatel); dispatche ze
+          # skupin (send_expr, send_artificial), multiterminaly (hodnotovy
+          # param) a artificial (prazdne telo) asert nemaji
+          if self.gram_compat and (self.cpp or self.c) :
+             self.putLn ("assert (param != NULL);")
           if rule.store_name != "" :
              self.codeOneStore (grammar, rule)
           if rule.add_used :
@@ -909,6 +914,7 @@ class CProduct (CodeOutput) :
        self.actual_owner_type = ""
        self.actual_object = "param"
        self.if_cnt = 0 # local
+       self.gram_compat = False # cleny trid z gramatiky (class_members_dict)
 
        self.parser_header = "parser.h"
        self.product_header = "product.h"
@@ -1122,6 +1128,14 @@ class CProduct (CodeOutput) :
        self.put_class (self.class_name, above = self.super_name)
        self.put_public ()
 
+       # send_<primitiva> (identifier, number, ...): registrace uz tady, aby
+       # deklarace (put_method_declarations) i definice (put_method_implementations)
+       # vysly prvni - jako v gramu; tela doplni multiterminalFunctions ()
+       for name in grammar.multiterminals :
+           self.put_func ("send_" + name, cls = self.class_name, virtual = True)
+           self.put_param ("param", "string")
+           self.put_func_decl ()
+
        for rule in grammar.rules :
            if rule.hide_group == None :
               self.headerFromRule (rule);
@@ -1138,13 +1152,16 @@ class CProduct (CodeOutput) :
               self.putLn ("   virtual void send_" + artificial.call_name +
                           " (" + artificial.struct_name + " * param);")
 
-       # send_<primitiva> (identifier, number, ...) - deklarace
-       for name in grammar.multiterminals :
-           self.putLn ("   virtual void send_" + name + " (string param);")
-
        self.put_method_declarations (self.class_name)
 
-       if self.members_dir != "" :
+       # rucne psane cleny tridy produktu: --gram-compat je cte z class Jmeno { ... }
+       # v gramatice, jinak soubor <Class>.inc
+       if self.gram_compat :
+          for text in grammar.class_members_dict.get (self.class_name, [ ]) :
+             self.putLn (text)
+          if len (grammar.class_members_dict.get (self.class_name, [ ])) > 0 :
+             self.empty_line ()
+       elif self.members_dir != "" :
           inc_file = os.path.join (self.members_dir, self.class_name + ".inc")
           if os.path.isfile (inc_file) :
              self.putLn ("#include " + self.quote (self.members_include + "/" + self.class_name + ".inc"))
@@ -1167,9 +1184,13 @@ class CProduct (CodeOutput) :
           self.putLn (self.ns_open)
           self.putLn ()
 
+       # jako gram: multiterminaly na zacatku (v hlavicce uz jsou prvni)
+       if self.gram_compat :
+          self.multiterminalFunctions (grammar)
        self.productFromRules (grammar)
        self.productFromGroups (grammar)
-       self.multiterminalFunctions (grammar)
+       if not self.gram_compat :
+          self.multiterminalFunctions (grammar)
 
        self.put_method_implementations (self.class_name)
 
@@ -1210,6 +1231,7 @@ if __name__ == "__main__" :
    options.add_option ("--parser", "--parser-header", dest="parser", default = "", action="store", help="Parser header file name")
    options.add_option ("--class",  dest="class_name", default = "", action="store", help="Product class name")
    options.add_option ("--super",  dest="super_name", default = "", action="store", help="Base class of the product")
+   options.add_option ("--gram-compat", dest="gram_compat", default = False, action="store_true", help="Read options { ... } from the grammar (gram format): class and output file names")
 
    # projektove volby (boef: trida CmmProduct nad TextOutput)
    options.add_option ("--members", dest="members_dir", default = "", action="store", help="Directory with per-class <Class>.inc members")
@@ -1237,6 +1259,21 @@ if __name__ == "__main__" :
    nullableRules (grammar)
 
    product = CProduct ()
+
+   if opts.gram_compat :
+      product.gram_compat = True
+      # gram: volby z options { ... } v gramatice (CLI ma prednost)
+      o = grammar.option_dict
+      if opts.class_name == "" and "product_class" in o :
+         product.class_name = o ["product_class"]
+      if opts.super_name == "" and "product_super_class" in o :
+         product.super_name = o ["product_super_class"]
+      if headerFileName == "" and o.get ("product_name", "") != "" :
+         headerFileName = o ["product_name"] + ".hpp"
+         codeFileName = o ["product_name"] + ".cpp"
+         product.product_header = os.path.basename (headerFileName)
+      if opts.parser == "" and o.get ("parser_name", "") != "" :
+         product.parser_header = o ["parser_name"] + ".hpp"
 
    if opts.class_name != "" :
       product.class_name = opts.class_name

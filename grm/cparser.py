@@ -109,7 +109,7 @@ class CParser (ToParser) :
        self.put_begin ()
        self.incIndent ()
        if len (dictionary) == 0 :
-          self.put_assign (self.access + "token", self.symbolItem ("KEYWORD_" + name))
+          self.put_assign (self.access + self.token_name, self.symbolItem ("KEYWORD_" + name))
        else :
           self.printKeywordDictionary (dictionary, inx+1, name)
        self.decIndent ()
@@ -158,7 +158,22 @@ class CParser (ToParser) :
                self.printKeywordItem (dictionary[c], inx, name+c)
 
    def selectKeywords (self, grammar) :
-       self.put_func ("lookupKeyword", cls = self.class_name)
+       if self.split_outputs :
+          # jako gram: keyword (jmeno) vraci symbol klicoveho slova, jinak NONE
+          # (rucni translate () z comp.cc: symbol = keyword (tokenTxt))
+          self.put_func ("keyword", type = "int", cls = self.currentClass ())
+          self.put_param ("param", "string")
+          self.put_func_body ()
+          self.put_if ()
+          self.send ("keyword_dict.contains (param)")
+          self.put_then ()
+          self.put_begin ()
+          self.put_return ("keyword_dict.get (param)")
+          self.put_end (semicolon = True)
+          self.put_return ("NONE")
+          self.put_func_end ()
+          return
+       self.put_func ("lookupKeyword", cls = self.currentClass ())
        self.put_func_body ()
 
        if self.rust :
@@ -171,7 +186,7 @@ class CParser (ToParser) :
              self.send (self.string_compare ("s", self.quote (name)))
              self.put_then ()
              self.put_begin ()
-             self.put_assign (self.access + "token", self.symbolItem ("KEYWORD_" + name))
+             self.put_assign (self.access + self.token_name, self.symbolItem ("KEYWORD_" + name))
              self.put_end ()
           self.put_func_end ()
           return
@@ -180,7 +195,7 @@ class CParser (ToParser) :
           # klícová slova pres Dictionary (nenulove jen pri shode); pri nenalezeni
           # zustava token == IDENT, jak ho nastavil translate ()
           self.putLn ("if (keyword_dict.contains (tokenTxt))")
-          self.putLn ("   " + self.access + "token" + self.assign + "keyword_dict.get (tokenTxt);")
+          self.putLn ("   " + self.access + self.token_name + self.assign + "keyword_dict.get (tokenTxt);")
           self.put_func_end ()
           return
 
@@ -239,7 +254,7 @@ class CParser (ToParser) :
            self.put_begin ()
            name = prefix + c
            if name in grammar.separator_dict :
-              self.put_assign (self.access + "token", self.symbolItem (grammar.separator_dict[name].ident))
+              self.put_assign (self.access + self.token_name, self.symbolItem (grammar.separator_dict[name].ident))
            if level > 1 :
               if self.rust :
                  self.putLn (self.nested + "tokenTxt.push (" + self.nested + "inpCh);")
@@ -254,8 +269,16 @@ class CParser (ToParser) :
            self.put_end ()
 
    def selectSeparators (self, grammar) :
-       self.put_func ("processSeparator", cls = self.class_name)
-       self.put_func_body ()
+       if self.split_outputs :
+          # jako gram: delimiter () vraci symbol separátoru - rucni translate ()
+          # z comp.cc ho vola (symbol = delimiter ()); neznamy vrati NONE
+          self.put_func ("delimiter", type = "int", cls = self.currentClass ())
+          self.put_func_body ()
+          # default pro neznamy separátor (konec vrati NONE)
+          self.putLn (self.access + self.token_name + " = " + self.nested + "separator;")
+       else :
+          self.put_func ("processSeparator", cls = self.currentClass ())
+          self.put_func_body ()
 
        # A replayed token may already contain a composed multi-character
        # separator (C++ mark/rewind replays the translated token): map the
@@ -267,7 +290,7 @@ class CParser (ToParser) :
                                               self.quote (name)))
               self.put_then ()
               self.put_begin ()
-              self.put_assign (self.access + "token",
+              self.put_assign (self.access + self.token_name,
                                self.symbolItem (grammar.separator_dict [name].ident))
               self.put_end ()
 
@@ -277,17 +300,27 @@ class CParser (ToParser) :
 
        self.selectBranch (grammar, tree, 1, "")
 
-       self.put_if ()
-       if self.rust or self.csharp or self.java :
-          # "separator" is a grammar symbol (the parser's token), not a
-          # field of the scanner
-          self.send (self.access + "token" + self.equal + self.symbolItem ("separator"))
+       if self.split_outputs :
+          # neznamy separátor: NONE (translate () z comp.cc hlasi chybu)
+          self.put_if ()
+          self.send (self.nested + self.token_name + self.equal + self.nested + "separator")
+          self.put_then ()
+          self.put_begin ()
+          self.put_return ("NONE")
+          self.put_end (semicolon = True)
+          self.put_return (self.nested + self.token_name)
        else :
-          self.send (self.nested + "token" + self.equal + self.nested + "separator")
-       self.put_then ()
-       self.put_begin ()
-       self.putLn (self.access + "stop (" + self.quote ("Unknown separator") + self.string_suffix + ");")
-       self.put_end (semicolon = True)
+          self.put_if ()
+          if self.rust or self.csharp or self.java :
+             # "separator" is a grammar symbol (the parser's token), not a
+             # field of the scanner
+             self.send (self.access + self.token_name + self.equal + self.symbolItem ("separator"))
+          else :
+             self.send (self.nested + self.token_name + self.equal + self.nested + "separator")
+          self.put_then ()
+          self.put_begin ()
+          self.putLn (self.access + "stop (" + self.quote ("Unknown separator") + self.string_suffix + ");")
+          self.put_end (semicolon = True)
 
        self.put_func_end ()
 
@@ -363,12 +396,28 @@ class CParser (ToParser) :
        for type in grammar.struct_list :
            self.declareEnum (grammar, type)
 
+   def enumConvName (self, grammar, enum_name) :
+       # jmeno konvertoru enum -> text; z options { conv_func_prefix,
+       # conv_func_remove } (gram: to + jmeno bez "Cmm" -> toBasic_kind),
+       # bez voleb "to" + plne jmeno (toCmmBasicKind)
+       prefix = "to"
+       remove = ""
+       if grammar != None :
+          prefix = grammar.option_dict.get ("conv_func_prefix", "to")
+          if prefix == "" :
+             prefix = "to"
+          remove = grammar.option_dict.get ("conv_func_remove", "")
+       if remove != "" and enum_name.startswith (remove) :
+          enum_name = enum_name [len (remove):]
+       return prefix + enum_name
+
    def declareEnumToString (self, grammar, enum) :
        # preklad enumeratoru na text (stary gram: toBasic_kind)
        # i pro globalni enumy: properties () je pouziva pro libovolne pole
+       conv = self.enumConvName (grammar, enum.enum_name)
        if self.vala :
           # vala vyzaduje vyprosteny switch (default) a globalni funkci
-          self.putLn ("public string to" + enum.enum_name + " (" + enum.enum_name + " value)")
+          self.putLn ("public string " + conv + " (" + enum.enum_name + " value)")
           self.putLn ("{")
           self.putLn ("   switch (value)")
           self.putLn ("   {")
@@ -381,7 +430,13 @@ class CParser (ToParser) :
           return
        if not self.cpp :
           return
-       self.putLn ("inline string to" + enum.enum_name + " (" + enum.enum_name + " value)")
+       if self.split_outputs :
+          # rozdeleny vystup (jako gram): v hlavicku jen deklarace, definice
+          # jde do .cpp (enumToStringDefinitions)
+          self.putLn ("string " + conv + " (" + enum.enum_name + " value);")
+          self.declareTagRanges (grammar, enum)
+          return
+       self.putLn ("inline string " + conv + " (" + enum.enum_name + " value)")
        self.putLn ("{")
        self.putLn ("   switch (value)")
        self.putLn ("   {")
@@ -392,6 +447,29 @@ class CParser (ToParser) :
        self.putLn ("}")
        self.putLn ()
        self.declareTagRanges (grammar, enum)
+
+   def enumToStringDefinitions (self, grammar) :
+       "definice konvertoru enum -> text (do .cpp pri rozdelenem vystupu)"
+       if not self.cpp :
+          return
+       for enum in grammar.enum_list :
+          self.enumToStringDefinition (grammar, enum)
+       for type in grammar.struct_list :
+          for enum_name in type.enums :
+             self.enumToStringDefinition (grammar, type.enums [enum_name])
+
+   def enumToStringDefinition (self, grammar, enum) :
+       conv = self.enumConvName (grammar, enum.enum_name)
+       self.putLn ("string " + conv + " (" + enum.enum_name + " value)")
+       self.putLn ("{")
+       self.putLn ("   switch (value)")
+       self.putLn ("   {")
+       for value in enum.values :
+          self.putLn ("      case " + value + ": return \"" + value + "\";")
+       self.putLn ("   }")
+       self.putLn ("   return \"\";")
+       self.putLn ("}")
+       self.putLn ()
 
    def declareEnum (self, grammar, type) :
        for enum_name in type.enums :
@@ -413,6 +491,9 @@ class CParser (ToParser) :
        # <Trida>_min_tag, <Trida>_max_tag: rozsah hodnot tagu podstromu tridy
        # (stary gram: cmm_data.hpp; c2cpp.cc: stat->kind >= CmmArtificialStat_min_tag)
        # vynecha tridy, jejichz podstrom nema tagy z tohoto enumu (napr. enum pristupu)
+       # (priknejsi varianta /abc/grm; compare ji zamerne ma volnejsi, protoze
+       # c2cpp.cc/c2c.cc v cmm-grm potrebuji i jednoclenne rozsahy
+       # _min_tag/_max_tag - takove konzumenty v tomto projektu nejsou)
        if not self.cpp :
           return
        index = { }
@@ -669,7 +750,7 @@ class CParser (ToParser) :
           if field.is_bool :
              self.putLn ("prop.add_bool (" + self.quote (name) + ", this." + name + ");")
           elif field.is_enum :
-             self.putLn ("prop.add_string (" + self.quote (name) + ", to" + field.field_type +
+             self.putLn ("prop.add_string (" + self.quote (name) + ", " + self.enumConvName (grammar, field.field_type) +
                          " (this." + name + "));")
           elif field.is_short or field.is_ushort :
              self.putLn ("prop.add_unsigned_short (" + self.quote (name) + ", this." + name + ");")
@@ -817,7 +898,7 @@ class CParser (ToParser) :
              if field.is_bool :
                 self.putLn ("   prop->add_bool (" + self.quote (name) + ", this->" + name + ");")
              elif field.is_enum :
-                self.putLn ("   prop->add_string (" + self.quote (name) + ", to" + field.field_type +
+                self.putLn ("   prop->add_string (" + self.quote (name) + ", " + self.enumConvName (grammar, field.field_type) +
                             " (this->" + name + "));")
              elif field.is_short or field.is_ushort :
                 self.putLn ("   prop->add_unsigned_short (" + self.quote (name) + ", this->" + name + ");")
@@ -967,8 +1048,14 @@ class CParser (ToParser) :
           self.put_member (field_type, name)
        self.empty_line ()
 
-       # rucne psane cleny tridy (metody, Dictionary <...>): soubor <Class>.inc
-       if self.members_dir != "" :
+       # rucne psane cleny tridy (metody, Dictionary <...>): --gram-compat je
+       # cte z tela struct v gramatice (type.raw_members), jinak soubor <Class>.inc
+       if self.gram_compat :
+          for text in getattr (type, "raw_members", [ ]) :
+             self.putLn (text)
+          if len (getattr (type, "raw_members", [ ])) > 0 :
+             self.empty_line ()
+       elif self.members_dir != "" :
           inc_file = os.path.join (self.members_dir, type.type_name + ".inc")
           if os.path.isfile (inc_file) :
              self.putLn ("#include " + self.quote (self.members_include + "/" + type.type_name + ".inc"))
@@ -1151,6 +1238,18 @@ class CParser (ToParser) :
        self.putLn ("}")
        self.putLn ()
 
+   def declareStack (self, grammar) :
+       # zasobnik vytvorenych uzlu (with_stack): uzel se pushuje tesne za
+       # storeLocation a popuje pri ulozeni do nadrazeneho uzlu; po chybe
+       # na zasobniku zbydou uzly mimo strom (uvolneni pameti, zobrazeni
+       # AST stavu pred chybou)
+       self.putLn ("   // code")
+       self.putLn ("   public:")
+       self.putLn ("      Sequence < " + self.base_name + " * > stack;")
+       self.putLn ("      void stack_push (CmmBasic * data) { stack.push (data); }")
+       self.putLn ("      void stack_pop () { stack.pop (); }")
+       self.putLn ()
+
    def declareCustomMethods (self, grammar) :
        for m in grammar.method_list :
           type = ""
@@ -1173,6 +1272,14 @@ class CParser (ToParser) :
 
    # -----------------------------------------------------------------------
 
+   def tokenToText (self) :
+       "jmeno konverze symbol -> text (split: conv jako v gramu)"
+       return "conv" if self.split_outputs else "tokenToString"
+
+   def currentClass (self) :
+       "trida, do ktere se zrovna registruji metody (parser, pri rozdelenem vystupu i lexer)"
+       return self.owner_class if self.owner_class != "" else self.class_name
+
    def declareSymbols (self, grammar) :
        if self.cpp :
           # symboly jako v gram: static const CmmSymbol IDENT = 1; uvnitr tridy
@@ -1187,7 +1294,7 @@ class CParser (ToParser) :
    # -----------------------------------------------------------------------
 
    def convertTerminals (self, grammar) :
-       self.put_func ("tokenToString", cls = self.class_name, type = "string")
+       self.put_func (self.tokenToText (), cls = self.currentClass (), type = "string")
        self.put_param ("value", self.symbol_name)
        self.put_func_body ()
 
@@ -1232,14 +1339,14 @@ class CParser (ToParser) :
    def declareTranslate (self) :
        # Vala: Lexer.nextToken () calls the virtual translate ();
        # the generated parser overrides it
-       self.put_func ("translate", cls = self.class_name, override = self.vala or self.pascal or self.csharp)   # Lexer.translate is virtual
+       self.put_func ("translate", cls = self.currentClass (), override = self.vala or self.pascal or self.csharp)   # Lexer.translate is virtual
        self.put_func_body ()
 
        self.put_if ()
        self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("nameToken"))
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("IDENT"))
+       self.put_assign (self.access + self.token_name, self.symbolItem ("IDENT"))
        self.putLn (self.access + "lookupKeyword" + self.call + ";")
        self.put_end ()
 
@@ -1248,7 +1355,7 @@ class CParser (ToParser) :
        self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("numberToken"))
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("NUMBER"))
+       self.put_assign (self.access + self.token_name, self.symbolItem ("NUMBER"))
        self.put_end ()
 
        # realna cisla (2.5, 1e6, 0.1f) - bez tohoto vetve by byla separator
@@ -1257,7 +1364,7 @@ class CParser (ToParser) :
        self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("realToken"))
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("REAL_NUMBER"))
+       self.put_assign (self.access + self.token_name, self.symbolItem ("REAL_NUMBER"))
        self.put_end ()
 
        self.send ("else")
@@ -1265,7 +1372,7 @@ class CParser (ToParser) :
        self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("charToken"))
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("CHAR_LITERAL"))
+       self.put_assign (self.access + self.token_name, self.symbolItem ("CHAR_LITERAL"))
        self.put_end ()
 
        self.send ("else")
@@ -1273,7 +1380,7 @@ class CParser (ToParser) :
        self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("stringToken"))
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("STRING_LITERAL"))
+       self.put_assign (self.access + self.token_name, self.symbolItem ("STRING_LITERAL"))
        self.put_end ()
 
        self.send ("else")
@@ -1281,13 +1388,13 @@ class CParser (ToParser) :
        self.send (self.tokenKindField () + self.equal + self.tokenKindValue ("eofToken"))
        self.put_then ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("NONE"))
+       self.put_assign (self.access + self.token_name, self.symbolItem ("NONE"))
        self.put_end ()
 
        self.putLn ("else")
        self.new_line ()
        self.put_begin ()
-       self.put_assign (self.access + "token", self.symbolItem ("separator"))
+       self.put_assign (self.access + self.token_name, self.symbolItem ("separator"))
        self.putLn (self.access + "processSeparator" + self.call + ";")
        self.put_end ()
 
@@ -1299,24 +1406,24 @@ class CParser (ToParser) :
        self.put_func ("isSymbol", type = "bool", cls = self.class_name, inline = True)
        self.put_param ("sym", self.symbol_name)
        self.put_func_body ()
-       self.put_return (self.access + "token" + self.equal +"sym")
+       self.put_return (self.access + self.token_name + self.equal +"sym")
        self.put_func_end ()
 
        self.put_func ("checkSymbol", cls = self.class_name, inline = True)
        self.put_param ("sym", self.symbol_name)
        self.put_func_body ()
        self.put_if ()
-       self.send (self.access + "token" + self.unequal +"sym")
+       self.send (self.access + self.token_name + self.unequal +"sym")
        self.put_then ()
        self.put_begin ()
        if self.rust :
           # String + String is not defined; tokenToString already returns
           # a String, the literal is &str. The message goes through a local
           # so that stop () borrows self only once.
-          self.putLn ("let msg = " + self.access + "tokenToString (sym) + " + self.quote (" expected") + ";")
+          self.putLn ("let msg = " + self.access + self.tokenToText () + " (sym) + " + self.quote (" expected") + ";")
           self.putLn (self.access + "stop (msg);")
        else :
-          self.putLn (self.access + "stop (" + self.access + "tokenToString (sym)" + self.string_suffix + " + " + self.quote (" expected") + self.string_suffix + ");")
+          self.putLn (self.access + "stop (" + self.access + self.tokenToText () + " (sym)" + self.string_suffix + " + " + self.quote (" expected") + self.string_suffix + ");")
        self.put_end (semicolon = True)
        if self.rust :
           self.putLn (self.access + "nextToken" + self.call + ";")
@@ -1355,7 +1462,7 @@ class CParser (ToParser) :
        elif self.pascal :
           tok = "ord (" + self.nested + "token)"
        else :
-          tok = self.nested + "token"
+          tok = self.nested + self.token_name
        if self.js :
           # JavaScript "/" is float division (table [10.375] is undefined):
           # the byte index and the bit come from bit operations instead
@@ -1373,25 +1480,31 @@ class CParser (ToParser) :
        self.put_return (bit_test)
        self.put_func_end ()
 
-       self.put_func ("stop", cls = self.class_name, inline = True)
+       if not self.split_outputs :
+          # pri rozdelenem vystupu je stop () v lexeru (declareStop)
+          self.declareStop (grammar)
+
+   # --------------------------------------------------------------------------
+
+   def declareStop (self, grammar) :
+       # hlaseni chyby (Unexpected ...) - v lexeru, ze ktereho ho dedi i parser
+       self.put_func ("stop", cls = self.currentClass (), inline = True)
        self.put_param ("msg", "string")
        self.put_func_body ()
        self.putLn (self.access + "error (msg);")
        self.put_func_end ()
 
-       self.put_func ("stop", cls = self.class_name, inline = True, alt_name = "stop_str")
+       self.put_func ("stop", cls = self.currentClass (), inline = True, alt_name = "stop_str")
        self.put_func_body ()
        if self.rust :
-          self.putLn ("let msg = " + self.quote ("Unexpected ") + self.string_suffix + " + & " + self.access + "tokenToString (" + self.access + "token);")
+          self.putLn ("let msg = " + self.quote ("Unexpected ") + self.string_suffix + " + & " + self.access + self.tokenToText () + " (" + self.access + self.token_name + ");")
           self.putLn (self.access + "stop (msg);")
        else :
-          self.putLn (self.access + "stop (" + self.quote ("Unexpected ") + self.string_suffix + " + " + self.access + "tokenToString (" + self.access + "token));")
+          self.putLn (self.access + "stop (" + self.quote ("Unexpected ") + self.string_suffix + " + " + self.access + self.tokenToText () + " (" + self.access + self.token_name + "));")
        self.put_func_end ()
 
-   # --------------------------------------------------------------------------
-
    def declareStoreLocation (self, grammar) :
-       self.put_func ("storeLocation", cls = self.class_name)
+       self.put_func ("storeLocation", cls = self.currentClass ())
        # the Rust scanner fields are written in place: &mut base record
        self.put_param ("item", self.pointer (self.base_name), ref = self.rust)
        self.put_func_body ()
@@ -1682,7 +1795,7 @@ class CParser (ToParser) :
           token_ref = self.access if self.rust or self.js else ""
           text_ref = self.nested if self.rust or self.js else ""
           if symbol.ident != "" and (symbol.multiterminal or not self.use_strings or symbol.text == "") :
-             self.put_cmp (token_ref + "token" + self.unequal + self.symbolItem (symbol.ident))
+             self.put_cmp (token_ref + self.token_name + self.unequal + self.symbolItem (symbol.ident))
           elif symbol.text != "" :
              self.put_cmp (text_ref + "tokenTxt" + self.unequal + self.quote (symbol.text))
           else :
@@ -1784,7 +1897,7 @@ class CParser (ToParser) :
           symbol = item.symbol_ref
           self.put_if ()
           if symbol.ident != "" and (symbol.multiterminal or not self.use_strings or symbol.text == "") :
-             self.put_cmp (self.access + "token" + self.unequal + self.symbolItem (symbol.ident))
+             self.put_cmp (self.access + self.token_name + self.unequal + self.symbolItem (symbol.ident))
           elif symbol.text != "" :
              self.put_cmp (self.access + "tokenTxt" + self.unequal + self.quote (symbol.text))
           else :
@@ -1851,11 +1964,19 @@ class CParser (ToParser) :
                               str (self.rustTypeId (grammar, rule.rule_type)))
 
           self.storeLoc (grammar, "result", rule.rule_type)
+          if self.with_stack and rule.store_name == "" :
+             # novy uzel je na zasobniku, dokud ho neulozi nadrazeny uzel
+             self.putLn ("stack_push (result);")
           if grammar.show_tree :
              self.put_monitor (self.access + "openObject", "result")
 
        if rule.store_name != "" :
           self.put_assign ("result" + self.arrow + self.fieldItem (grammar, rule.rule_type, rule.store_name), self.store_pointer ("store"))
+          if self.with_stack and rule.rule_mode == "new" :
+             # predany uzel (store) se ulozi do noveho a opousti zasobnik,
+             # novy uzel na nej vstupuje (jako gram: parse_index_expr)
+             self.putLn ("stack_pop ();")
+             self.putLn ("stack_push (result);")
 
        self.executeMethod (grammar, grammar.execute_on_begin, rule.name)
        self.executeMethod (grammar, grammar.execute_on_begin_no_param, rule.name, no_param = True)
@@ -1971,6 +2092,11 @@ class CParser (ToParser) :
                                   str (self.rustTypeId (grammar, item.new_type)))
               self.storeLoc (grammar, item.current_result, item.new_type)
               self.put_assign (item.current_result + self.arrow + self.fieldItem (grammar, rule.rule_type, item.store_name), self.store_pointer ("store"))
+              if self.with_stack :
+                 # stary uzel (store) se vlozi do noveho a opousti zasobnik,
+                 # novy uzel na nej vstupuje (jako gram: retezce vyrazu)
+                 self.putLn ("stack_pop ();")
+                 self.putLn ("stack_push (" + item.current_result + ");")
               if self.rust :
                  # The following items still fill result0 (tag, fields):
                  # Rust would have moved it, so copy it into `result` only
@@ -2085,6 +2211,11 @@ class CParser (ToParser) :
                 self.put_vector_add_end () # close append parameters
        self.putLn (";")
 
+       if self.with_stack and (item.add or (item.variable != "" and item.rule_ref != None              and item.rule_ref.rule_mode in ("new", "select", "return"))) :
+          # ulozeny uzel opousti zasobnik (push udelala tvorici pravidlo;
+          # primitivy a modify pravidla uzly nevytvareji)
+          self.putLn ("stack_pop ();")
+
        if item.select_item :
           self.executeMethod (grammar, grammar.execute_on_fork_no_param, rule.name, no_param = True)
 
@@ -2143,6 +2274,21 @@ class CParser (ToParser) :
        self.parser_members = ""          # soubor s rucne psanymi cleny tridy parseru
        self.lexer_alias = ""             # stare jmeno tridy (CmmLexer = CmmParser)
        self.parser_members_include = ""  # cesta do #include (od adresare hlavicky)
+       self.gram_compat = False          # cleny trid z gramatiky (raw_members, class_members_dict)
+       self.token_inherited = False      # C++ s lexer-bazi (EnvInput): symbol je zdedeny clen (TextInput)
+       self.token_name = "token"         # jmeno clenu s aktualnim symbolem
+
+       # rozdeleni vystupu podle options (jako gram): cmm_data.hpp/cpp,
+       # cmm_lexer.hpp/cpp, cmm_description.tpp; owner_class = trida, do ktere
+       # se zrovna registruji metody (parser nebo lexer)
+       self.split_outputs = False        # --gram-compat + options common_header/lexer_name
+       self.data_header = ""             # jmeno vygenerovane hlavicky struktur
+       self.data_code = ""               # jmeno vygenerovaneho zdroje struktur
+       self.lexer_class_name = ""        # trida generovaneho lexeru (CmmLexer)
+       self.lexer_file = ""              # prefix souboru lexeru (cmm_lexer)
+       self.description_file = ""        # vystupni soubor popisu gramatiky (.tpp)
+       self.owner_class = ""             # trida pro put_func (default: class_name)
+       self.with_stack = False           # zasobnik vytvorenych uzlu (options with_stack)
 
    def old_conv_name (self, type_name) :
        # CmmSimpleDecl -> toSimpleDecl (nazvy z generovaneho cmm_data.hpp)
@@ -2155,41 +2301,69 @@ class CParser (ToParser) :
    def declareParser (self, grammar) :
 
        if not self.c :
-          self.put_class (self.class_name, above = self.lexer_name)
+          # pri rozdelenem vystupu dedi parser generovany lexer (CmmLexer),
+          # jinak rovnou lexerovou bazi (EnvInput)
+          self.put_class (self.class_name,
+                          above = self.lexer_class_name if self.split_outputs else self.lexer_name)
           self.put_public ()
 
-       if self.cpp :
+       if self.with_stack :
+          self.declareStack (grammar)
+
+       if self.cpp and not self.split_outputs :
+          # symbolove konstanty a keyword_dict patri lexeru (lexerHeader)
           for symbol in grammar.symbols :
              if symbol.ident != "" :
                 self.putLn ("static const " + self.symbol_name + " " + symbol.ident + " = " + str (symbol.inx) + ";")
           self.empty_line ()
 
-       self.put_member (self.symbol_name, "token")
-       if self.cpp and len (grammar.keyword_dict) > 0 :
+       if not self.token_inherited :
+          # vlastni clen token (Python/Pascal/standalone C++); u C++ parseru nad
+          # EnvInput se pouziva zdedeny clen symbol (jako stary gram)
+          self.put_member (self.symbol_name, self.token_name)
+       if self.cpp and len (grammar.keyword_dict) > 0 and not self.split_outputs :
           # klícová slova pres dictionary (jako gram), ne rozepsana kaskada if
           self.put_member ("Dictionary <string, " + self.symbol_name + ">", "keyword_dict")
        self.empty_line ()
 
-       self.put_proc (self.class_name, constructor = True)
+       if not self.split_outputs :
+          self.put_proc (self.class_name, constructor = True)
 
        self.parserFromRules (grammar)
        self.declarePredicates (grammar)
 
        self.declareIsSymbol (grammar)
 
-       self.selectKeywords (grammar)
-       self.selectSeparators (grammar)
-       self.convertTerminals (grammar)
+       if not self.split_outputs :
+          # metody lexerove role jsou pri rozdelenem vystupu v lexeru
+          self.selectKeywords (grammar)
+          self.selectSeparators (grammar)
+          self.convertTerminals (grammar)
 
-       self.declareTranslate ()
-       self.declareStoreLocation (grammar)
+          self.declareTranslate ()
+          self.declareStoreLocation (grammar)
 
        self.declareCustomMethods (grammar)
 
        if self.csharp or self.java or self.vala :
           self.implementCollections (grammar)
 
-       # constructor
+       # constructor (pri rozdelenem vystupu ho ma lexer - naplni keyword_dict)
+       if self.split_outputs :
+          self.put_method_declarations (self.class_name)
+          # rucne psane cleny tridy parseru ...
+          if self.gram_compat :
+             for text2 in grammar.class_members_dict.get (self.class_name, [ ]) :
+                self.putLn (text2)
+             if len (grammar.class_members_dict.get (self.class_name, [ ])) > 0 :
+                self.empty_line ()
+          elif self.parser_members != "" and os.path.isfile (self.parser_members) :
+             self.putLn ("#include " + self.quote (self.parser_members_include))
+             self.empty_line ()
+          if not self.c :
+             self.put_class_end ()
+          return
+
        self.put_func (self.class_name, cls = self.class_name, constructor = True)
        if self.rust :
           # struct fields have no defaults in Rust; "token" is not part of
@@ -2237,7 +2411,12 @@ class CParser (ToParser) :
        # vyhodnocuje telo metody hned - volani generovane metody, ktera by teprve
        # az nasledovala, by se nenavazalo (cmm z nej prepoklada volani volne
        # funkce; g++ bere tela jako "complete-class context" a poradí nevadi)
-       if self.parser_members != "" and os.path.isfile (self.parser_members) :
+       if self.gram_compat :
+          for text in grammar.class_members_dict.get (self.class_name, [ ]) :
+             self.putLn (text)
+          if len (grammar.class_members_dict.get (self.class_name, [ ])) > 0 :
+             self.empty_line ()
+       elif self.parser_members != "" and os.path.isfile (self.parser_members) :
           self.putLn ("#include " + self.quote (self.parser_members_include))
           self.empty_line ()
 
@@ -2414,6 +2593,215 @@ class CParser (ToParser) :
 
    # -----------------------------------------------------------------------
 
+   # --------------------------------------------------------------------------
+   # rozdeleny vystup (gram-compat): cmm_data, cmm_lexer, description (jako gram)
+
+   def dataHeader (self, grammar) :
+       "struktury, enumy, konvertory (deklarace), tag-rozsahy - jako cmm_data.hpp"
+       header_name = self.data_header
+       header_symbol = self.get_header_symbol (header_name)
+       self.put_header_ifdef (header_symbol)
+
+       self.ensureLists (grammar)
+       initSymbols (grammar)   # keyword_dict/symboly pro lexer i parser (idempotentni)
+
+       if not self.c :
+          self.putLn ("#include <string>")
+          self.putLn ("#include <vector>")
+          self.putLn ("using std::string;")
+          self.putLn ("using std::vector;")
+       for name in grammar.header_list :       # common_include (napr. cmm_decl.h)
+          self.putLn ("#include " + quoteString (name))
+       self.putLn ()
+
+       if self.ns_open != "" :
+          self.putLn (self.ns_open)
+          self.putLn ()
+
+       for type in grammar.struct_list :
+           self.put_class_forw (type.type_name)
+       self.putLn ()
+
+       self.putLn ("typedef int " + self.symbol_name + ";")
+       self.putLn ()
+
+       self.declareEnumTypes (grammar)
+       self.declareStructures (grammar)
+
+       if self.ns_close != "" :
+          self.putLn (self.ns_close)
+
+       self.put_header_endif (header_name)
+
+   def dataCode (self, grammar) :
+       "konvertory enumu, konstruktory, conv_/to*, properties, listy - jako cmm_data.cpp"
+       self.putLn ("#include " + quoteString (self.data_header))
+       self.putLn ()
+
+       if self.ns_open != "" :
+          self.putLn (self.ns_open)
+          self.putLn ()
+
+       self.enumToStringDefinitions (grammar)
+       self.implementStructures (grammar)
+       if self.cpp and self.old_aux :
+          self.implementAuxMethods (grammar)
+       if self.cpp and self.old_lists :
+          self.implementListMethods (grammar)
+
+       if self.ns_close != "" :
+          self.putLn (self.ns_close)
+
+   def lexerHeader (self, grammar) :
+       "trida <lexer_class> : <lexer_super> se symboly a metodami lexerove role"
+       file_name = self.lexer_file + ".hpp"
+       header_symbol = self.get_header_symbol (file_name)
+       self.put_header_ifdef (header_symbol)
+
+       # baze lexeru (lexer_include -> envio.h) a struktury (storeLocation)
+       self.putLn ("#include " + quoteString (self.lexer_header))
+       self.putLn ("#include " + quoteString (self.data_header))
+       if self.cpp and len (grammar.keyword_dict) > 0 :
+          self.putLn ("#include \"dictionary.h\"")
+       self.putLn ()
+
+       if self.ns_open != "" :
+          self.putLn (self.ns_open)
+          self.putLn ()
+
+       self.owner_class = self.lexer_class_name
+       self.put_class (self.lexer_class_name, above = self.lexer_name)
+       self.put_public ()
+
+       if self.cpp :
+          for symbol in grammar.symbols :
+             if symbol.ident != "" :
+                self.putLn ("static const " + self.symbol_name + " " + symbol.ident + " = " + str (symbol.inx) + ";")
+          self.empty_line ()
+
+       if self.cpp and len (grammar.keyword_dict) > 0 :
+          self.put_member ("Dictionary <string, " + self.symbol_name + ">", "keyword_dict")
+       self.empty_line ()
+
+       # translate () a storeLocation () dodava comp.cc (spolecny blok pro
+       # obe varianty, jako u gramu) - generator jen deklaruje
+       self.putLn ("   virtual void translate ();")
+       self.putLn ("   void storeLocation (CmmBasic * loc);")
+       self.putLn ()
+
+       self.convertTerminals (grammar)
+       self.selectSeparators (grammar)
+       self.selectKeywords (grammar)
+       self.declareStop (grammar)
+
+       # konstruktor naplni keyword_dict (jako gram: posledni)
+       self.put_func (self.lexer_class_name, cls = self.lexer_class_name, constructor = True)
+       self.put_func_body ()
+       if self.cpp and len (grammar.keyword_dict) > 0 :
+          for name in sorted (grammar.keyword_dict) :
+             self.putLn ("keyword_dict.store (" + self.quote (name) + ", KEYWORD_" + name + ");")
+       self.put_func_end ()
+
+       self.put_method_declarations (self.lexer_class_name)
+
+       self.put_class_end ()
+       self.owner_class = ""
+
+       if self.ns_close != "" :
+          self.putLn (self.ns_close)
+
+       self.put_header_endif (file_name)
+
+   def lexerCode (self, grammar) :
+       "implementace metod lexeru (put_method_implementations) - jako cmm_lexer.cpp"
+       self.putLn ("#include " + quoteString (self.lexer_file + ".hpp"))
+       self.putLn ()
+
+       if self.ns_open != "" :
+          self.putLn (self.ns_open)
+          self.putLn ()
+
+       self.put_method_implementations (self.lexer_class_name)
+
+       if self.ns_close != "" :
+          self.putLn (self.ns_close)
+
+   def descriptionCode (self, grammar) :
+       "popis gramatiky: enumy, tridy s poly, pravidla - jako cmm_description.tpp"
+       for enum in grammar.enum_list :
+          self.putLn ("enum " + enum.enum_name)
+          self.putLn ("{")
+          for inx, value in enumerate (enum.values) :
+             self.putLn ("   " + value + ("," if inx < len (enum.values) - 1 else ""))
+          self.putLn ("};")
+          self.putLn ()
+       for type in grammar.struct_list :
+          for enum_name in type.enums :
+             enum = type.enums [enum_name]
+             self.putLn ("enum " + enum.enum_name)
+             self.putLn ("{")
+             for inx, value in enumerate (enum.values) :
+                self.putLn ("   " + value + ("," if inx < len (enum.values) - 1 else ""))
+             self.putLn ("};")
+             self.putLn ()
+       for type in grammar.struct_list :
+          super_name = type.super_type.type_name if type.super_type != None else ""
+          self.putLn ("class " + type.type_name + ((" : public " + super_name) if super_name != "" else ""))
+          self.putLn ("{")
+          for field in type.field_list :
+             if getattr (field, 'is_raw', False) :
+                field_type = field.field_type
+             elif field.is_bool : field_type = "bool"
+             elif field.is_enum : field_type = field.field_type
+             elif field.is_utiny : field_type = "unsigned char"
+             elif field.is_tiny : field_type = "signed char"
+             elif field.is_ushort : field_type = "unsigned short"
+             elif field.is_short : field_type = "short"
+             elif field.is_uint : field_type = "unsigned int"
+             elif field.is_int : field_type = "int"
+             elif field.is_ulong : field_type = "unsigned long long"
+             elif field.is_long : field_type = "long long"
+             elif field.is_str : field_type = "string"
+             elif field.is_ptr : field_type = self.pointer_permanent (self.subst (grammar, field.field_type))
+             elif field.is_list : field_type = "Sequence < " + self.subst (grammar, field.field_type) + " * >"
+             else : field_type = field.field_type
+             self.putLn ("   " + field_type + " " + field.field_name + ";")
+          self.putLn ("};")
+          self.putLn ()
+       for rule in grammar.rules :
+          self.putLn (rule.name + " :")
+          self.descriptionExpression (grammar, rule.expr, "   ")
+          self.putLn ("   ;")
+          self.putLn ()
+
+   def descriptionExpression (self, grammar, expr, indent) :
+       cnt = len (expr.alternatives)
+       for alt in expr.alternatives :
+          items = [ ]
+          for item in alt.items :
+             if isinstance (item, Terminal) :
+                items.append (self.quote (item.text) if item.text != "" else item.multiterminal_name)
+             elif isinstance (item, Nonterminal) :
+                items.append (item.rule_name)
+             elif isinstance (item, Ebnf) :
+                items.append (self.descriptionEbnf (grammar, item, indent + "   "))
+             # Assign/Set/Execute/Directive/Style/New - strukturalni akce, v popisu nejsou
+          if len (items) > 0 :
+             prefix = indent if cnt == 1 else indent + "| "
+             text = prefix + " ".join (items)
+             self.putLn (text)
+
+   def descriptionEbnf (self, grammar, ebnf, indent) :
+       # jednoduchy zapis skupiny na jeden radek (popisna forma)
+       parts = [ ]
+       for alt in ebnf.expr.alternatives :
+          for item in alt.items :
+             if isinstance (item, Terminal) :
+                parts.append (self.quote (item.text) if item.text != "" else item.multiterminal_name)
+             elif isinstance (item, Nonterminal) :
+                parts.append (item.rule_name)
+       return "(" + " ".join (parts) + ")" + ebnf.mark
+
    def parserHeader (self, grammar, header_name = "") :
        # header_name = the header file being written (the CLI passes its
        # --header value; library users pass their target name). It only
@@ -2426,35 +2814,42 @@ class CParser (ToParser) :
        self.ensureLists (grammar)
        initSymbols (grammar)
 
-       self.putLn ("#include " + quoteString (self.lexer_header))
-       for name in grammar.header_list :
-          self.putLn ("#include " + quoteString (name))
-       if not self.c :
-          self.putLn ("#include <string>")
-          self.putLn ("#include <vector>")
-          self.putLn ("using std::string;")
-          self.putLn ("using std::vector;")
-       if self.cpp and len (grammar.keyword_dict) > 0 :
-          self.putLn ("#include \"dictionary.h\"") # keyword_dict
+       if self.split_outputs :
+          # parser includuje generovany lexer (ten struktury pres cmm_data)
+          self.putLn ("#include " + quoteString (self.lexer_file + ".hpp"))
+       else :
+          self.putLn ("#include " + quoteString (self.lexer_header))
+          for name in grammar.header_list :
+             self.putLn ("#include " + quoteString (name))
+          if not self.c :
+             self.putLn ("#include <string>")
+             self.putLn ("#include <vector>")
+             self.putLn ("using std::string;")
+             self.putLn ("using std::vector;")
+          if self.cpp and len (grammar.keyword_dict) > 0 :
+             self.putLn ("#include \"dictionary.h\"") # keyword_dict
        self.putLn ()
 
        if self.ns_open != "" :
           self.putLn (self.ns_open)
           self.putLn ()
 
-       # self.putLn ("class " + self.base_name + ";")
-       for type in grammar.struct_list :
-           self.put_class_forw (type.type_name)
-       self.putLn ()
+       if not self.split_outputs :
+          # self.putLn ("class " + self.base_name + ";")
+          for type in grammar.struct_list :
+              self.put_class_forw (type.type_name)
+          self.putLn ()
 
-       self.declareSymbols (grammar)
-       self.declareEnumTypes (grammar)
+          self.declareSymbols (grammar)
+          self.declareEnumTypes (grammar)
        # self.basicClass ()
        self.declareParser (grammar)
-       if self.lexer_alias != "" :
+       if self.lexer_alias != "" and not self.split_outputs :
+          # pri rozdelenem vystupu je CmmLexer skutecna trida, ne alias
           self.putLn ("typedef " + self.class_name + " " + self.lexer_alias + ";")
           self.putLn ()
-       self.declareStructures (grammar)
+       if not self.split_outputs :
+          self.declareStructures (grammar)
 
        if self.ns_close != "" :
           self.putLn (self.ns_close)
@@ -2475,11 +2870,13 @@ class CParser (ToParser) :
 
        self.implementCollections (grammar)
        self.implementParser (grammar)
-       self.implementStructures (grammar)
-       if self.cpp and self.old_aux :
-          self.implementAuxMethods (grammar)
-       if self.cpp and self.old_lists :
-          self.implementListMethods (grammar)
+       if not self.split_outputs :
+          # struktury a jejich metody jsou pri rozdelenem vystupu v cmm_data.cpp
+          self.implementStructures (grammar)
+          if self.cpp and self.old_aux :
+             self.implementAuxMethods (grammar)
+          if self.cpp and self.old_lists :
+             self.implementListMethods (grammar)
 
        if self.ns_close != "" :
           self.putLn (self.ns_close)
@@ -2510,6 +2907,8 @@ if __name__ == "__main__" :
    options.add_option ("--lexer-class", dest="lexer_name", default = "", action="store", help="Base class of the parser (lexer)")
    options.add_option ("--base",   dest="base_name", default = "", action="store", help="Base class of the generated structures")
    options.add_option ("--symbol", dest="symbol_name", default = "", action="store", help="Name of the symbol enumeration")
+   options.add_option ("--token-name", dest="token_name", default = "", action="store", help="Name of the member with the current symbol (default token; symbol uses the inherited lexer member)")
+   options.add_option ("--gram-compat", dest="gram_compat", default = False, action="store_true", help="Read options { ... } from the grammar (gram format): class and output file names")
    options.add_option ("--mark-type", dest="mark_type", default = "", action="store", help="Type of mark () / rewind () (default int)")
 
    # projektove volby (boef: trida CmmParser nad EnvInput, rucne psane cleny)
@@ -2534,6 +2933,7 @@ if __name__ == "__main__" :
 
    if opts.class_name != "" :
       product.class_name = opts.class_name
+   lexer_base_given = opts.lexer_name != ""
    if opts.lexer_name != "" :
       product.lexer_name = opts.lexer_name
    if opts.base_name != "" :
@@ -2589,6 +2989,12 @@ if __name__ == "__main__" :
    if opts.lexer_alias != "" :
       product.lexer_alias = opts.lexer_alias
 
+   # C++ parser nad lexer-bazi s clenem symbol (EnvInput/TextInput) pouziva
+   # zdedeny clen symbol (jako stary gram) - vlastni clen token se negeneruje
+   # a alias v parser-members neni potreba; --token-name to umozni prebit
+   if opts.token_name != "" :
+      product.token_name = opts.token_name
+
    if opts.parser_members != "" :
       product.parser_members = opts.parser_members
       if headerFileName != "" :
@@ -2602,6 +3008,45 @@ if __name__ == "__main__" :
    grammar.openFile (inputFileName)
    grammar.parseRules ()
    grammar.close ()
+
+   if opts.gram_compat :
+      product.gram_compat = True
+      # gram: volby z options { ... } v gramatice (CLI ma prednost);
+      # jmena, ktera grm resi jinak (common_header, automatic_namespace,
+      # store_first_location, rule_prefix, tag_*), ignoruje - odpovidaji
+      # grm vestavenym hodnotam
+      o = grammar.option_dict
+      if opts.class_name == "" and "parser_class" in o :
+         product.class_name = o ["parser_class"]
+      if opts.lexer_name == "" and "lexer_super_class" in o :
+         product.lexer_name = o ["lexer_super_class"]
+         lexer_base_given = True
+      if opts.lexer_alias == "" and "lexer_class" in o :
+         product.lexer_alias = o ["lexer_class"]
+      if opts.base_name == "" and "basic_type" in o :
+         product.base_name = o ["basic_type"]
+      if opts.symbol_name == "" and "symbol_type" in o :
+         product.symbol_name = o ["symbol_type"]
+      if headerFileName == "" and o.get ("parser_name", "") != "" :
+         headerFileName = o ["parser_name"] + ".hpp"
+         codeFileName = o ["parser_name"] + ".cpp"
+         product.parser_header = os.path.basename (headerFileName)
+      # extension { ... }: lexer_include -> lexer_header (jako --lexer),
+      # common_include -> dalsi #include (jako < header "..." >)
+      ext = grammar.extension_dict
+      if opts.lexer == "" and len (ext.get ("lexer_include", [ ])) > 0 :
+         product.lexer_header = ext ["lexer_include"] [0]
+      for name in ext.get ("common_include", [ ]) :
+         grammar.header_list.append (name)
+
+   # C++ parser nad lexer-bazi s clenem symbol (EnvInput/TextInput) pouziva
+   # zdedeny clen symbol (jako stary gram) - vlastni clen token se negeneruje
+   # a alias v parser-members neni potreba; --token-name to umozni prebit
+   if opts.token_name != "" :
+      product.token_name = opts.token_name
+   elif product.cpp and lexer_base_given :
+      product.token_inherited = True
+      product.token_name = "symbol"
 
    if product.csharp :
       product.open (codeFileName)
@@ -2629,6 +3074,41 @@ if __name__ == "__main__" :
       product.parserRust (grammar)
       product.close ()
    else :
+      if product.gram_compat :
+         # rozdeleny vystup podle options (jako gram): common_header/lexer_name/
+         # description_output; bez nich zuzane vse v cmm_parser.hpp/cpp
+         data_name = grammar.option_dict.get ("common_header", "")
+         if data_name == "" :
+            data_name = grammar.option_dict.get ("common_name", "")
+         lexer_file_name = grammar.option_dict.get ("lexer_name", "")
+         if data_name != "" and lexer_file_name != "" :
+            product.split_outputs = True
+            product.data_header = data_name + ".hpp"
+            product.data_code = data_name + ".cpp"
+            product.lexer_file = lexer_file_name
+            product.lexer_class_name = grammar.option_dict.get ("lexer_class", "Lexer")
+            product.description_file = grammar.option_dict.get ("description_output", "")
+            # zasobnik vytvorenych uzlu (jako gram with_stack)
+            product.with_stack = grammar.option_dict.get ("with_stack", False) == True
+
+      if product.split_outputs :
+         # soubory z options prijdou vedle parseru (jmena v includes jsou holá)
+         out_dir = os.path.dirname (os.path.abspath (headerFileName))
+         def path (name) :
+            return name if os.path.isabs (name) else os.path.join (out_dir, name)
+         product.open (path (product.data_header))
+         product.dataHeader (grammar)
+         product.close ()
+         product.open (path (product.data_code))
+         product.dataCode (grammar)
+         product.close ()
+         product.open (path (product.lexer_file + ".hpp"))
+         product.lexerHeader (grammar)
+         product.close ()
+         product.open (path (product.lexer_file + ".cpp"))
+         product.lexerCode (grammar)
+         product.close ()
+
       product.open (headerFileName)
       product.parserHeader (grammar, headerFileName)
       product.close ()
@@ -2636,6 +3116,11 @@ if __name__ == "__main__" :
       product.open (codeFileName)
       product.parserCode (grammar)
       product.close ()
+
+      if product.description_file != "" :
+         product.open (path (product.description_file))
+         product.descriptionCode (grammar)
+         product.close ()
 
 # --------------------------------------------------------------------------
 
