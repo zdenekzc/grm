@@ -678,9 +678,10 @@ def main () :
     if not opts.no_redirect :
        win.info.redirectOutput ()
 
-    "open files"
-    win.loadFile ("tests/examples/btree.cc")
-    win.loadFile ("tests/t-examples/application.t")
+    "open files (absolute: startup files work from any directory)"
+    project_root = os.path.dirname (work_dir)   # view/ is one level below the root
+    win.loadFile (os.path.join (project_root, "tests", "examples", "jezdec.cc"))
+    win.loadFile (os.path.join (project_root, "tests", "t-examples", "component.t"))
 
     app.exec_ ()
 
