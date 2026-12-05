@@ -1,6 +1,6 @@
 #!/usr/bin/env python
 
-import sys, os, re, time, importlib, inspect, optparse, traceback, subprocess
+import sys, os, re, shlex, time, importlib, inspect, optparse, traceback, subprocess
 from collections import namedtuple
 
 from PyQt5.QtCore import *
@@ -349,48 +349,94 @@ def setEditFont (edit) :
 # Embedded compile / run options
 #   C/C++:   // compile : -O2 -Wall -lm
 #   Python:  #  compile : --some-flag
-#   pkg-config:  // compile : -P gtk+-3.0 -O2
-#   (each `-P pkg` is replaced by `pkg-config --cflags --libs pkg`)
+# gibbon shortcuts (gibbon view/code/lexer.py storeOptions):
+#   -G           include dirs and predefined macros of the compiler
+#                (code/gcc_options.py gcc_options, gcc -v -x c++ -dD -E)
+#   -P pkg       pkg-config --cflags --libs pkg
+#   -Ppkg        the same, glued form
+#   --pkg pkg    the same
+# (-print-* gcc flags start with -P too and are misread as a package,
+#  exactly like in gibbon — keep the comment free of them.)
 
-def expandPkgConfig (options) :
-    "Replace every `-P pkgname` token with the output of `pkg-config --cflags --libs pkgname`."
+def pkgOptions (pkg) :
+    "Tokens of `pkg-config --cflags --libs pkg`; empty list on failure."
+    try :
+        flags = subprocess.check_output (
+            ["pkg-config", "--cflags", "--libs", pkg],
+            stderr = subprocess.STDOUT,
+        ).decode ("utf-8", "ignore").strip ()
+        return flags.split ()
+    except (OSError, subprocess.CalledProcessError) as e :
+        # surface the failure but keep compiling so the user sees gcc's own error too
+        output = e.output.decode ("utf-8", "ignore").strip () if hasattr (e, "output") and e.output else str (e)
+        print ("pkg-config", pkg + ":", output)
+        return [ ]
+
+def gccOptions (compiler) :
+    "Shell-quoted include dirs and predefined macros of `compiler` (gibbon `-G`)."
+    try :
+        from gcc_options import gcc_options     # code/gcc_options.py (../code on sys.path)
+    except ImportError as e :
+        print ("gccOptions: cannot import gcc_options -G ignored:", e)
+        return [ ]
+    # The __STDC* macros (__STDC__, __STDC_HOSTED__, __STDC_UTF_16__ ...)
+    # cannot be -D'd without an unconditional gcc warning, not even with
+    # -Wno-builtin-macro-redefined. Their command-line value equals the
+    # builtin anyway (-G probed the same compiler), so they are skipped.
+    result = [ ]
+    tokens = gcc_options (compiler)     # gibbon items: "-I", dir, "-D name=value"
+    i = 0
+    while i < len (tokens) :
+        token = tokens [i]
+        if token == "-I" and i + 1 < len (tokens) :
+            result.append (shlex.quote ("-I" + tokens [i + 1]))
+            i += 2
+        elif token.startswith ("-D __STDC") :
+            i += 1     # __STDC* macros warn on any -D; the value equals the builtin
+        elif token.startswith ("-D ") :
+            result.append (shlex.quote ("-D" + token [3:]))
+            i += 1
+        else :
+            result.append (shlex.quote (token))
+            i += 1
+    return result
+
+def expandCompileOptions (options, compiler = "gcc") :
+    "Expand the `compile:` option string (-G, -P forms) into real compiler flags."
     tokens = options.split ()
     result = [ ]
     i = 0
     while i < len (tokens) :
-       if tokens [i] == "-P" and i + 1 < len (tokens) :
-          pkg = tokens [i + 1]
-          try :
-             flags = subprocess.check_output (
-                ["pkg-config", "--cflags", "--libs", pkg],
-                stderr = subprocess.STDOUT,
-             ).decode ("utf-8", "ignore").strip ()
-             result.extend (flags.split ())
-          except (OSError, subprocess.CalledProcessError) as e :
-             # surface the failure but keep compiling so the user sees gcc's own error too
-             output = e.output.decode ("utf-8", "ignore").strip () if hasattr (e, "output") and e.output else str (e)
-             print ("pkg-config", pkg + ":", output)
-          i += 2
-       else :
-          result.append (tokens [i])
-          i += 1
+        token = tokens [i]
+        if token == "-G" :
+            result.extend (gccOptions (compiler))
+        elif token in ("-P", "--pkg") :
+            if i + 1 < len (tokens) :
+                result.extend (pkgOptions (tokens [i + 1]))
+                i += 1     # skip the package name
+        elif token.startswith ("-P") and len (token) > 2 :
+            result.extend (pkgOptions (token [2:]))
+        else :
+            result.append (token)
+        i += 1
     return " ".join (result)
 
-def readEmbeddedOptions (fileName) :
-    "Scan first lines of a source file for a `compile :` directive."
-    result = ""
+def readEmbeddedOptions (fileName, compiler = "gcc") :
+    "Collect every `compile :` directive comment in the file."
+    # Gibbon's lexer read `compile:` from any comment of the file (and
+    # c2cpp puts `// compile: -P Qt5Widgets ...` in the trailer of the
+    # generated <name>_output.cpp), so the whole file is scanned and all
+    # directives are joined.
+    result = [ ]
     try :
        with open (fileName, "r", errors = "ignore") as f :
-            for i, line in enumerate (f) :
-                if i >= 40 :   # only scan the file header
-                   break
+            for line in f :
                 m = re.match (r"\s*(//|#)\s*compile\s*:\s*(.*)", line)
                 if m :
-                   result = m.group (2).strip ()
-                   break
+                   result.append (m.group (2).strip ())
     except OSError as e :
        print ("readEmbeddedOptions:", e)
-    return expandPkgConfig (result)
+    return expandCompileOptions (" ".join (result), compiler)
 
 # --------------------------------------------------------------------------
 

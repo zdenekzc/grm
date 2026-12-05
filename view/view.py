@@ -152,6 +152,7 @@ class ViewWindow (MainWindow):
 
        act = QAction ("Debug C++ File using &GDB", self)
        act.setIcon (findIcon ("debug-step-into"))
+       act.setShortcut ("Shift+F9")
        act.triggered.connect (self.debug_cpp_gdb)
        menu.addAction (act)
 
@@ -302,8 +303,8 @@ class ViewWindow (MainWindow):
        if editor != None :
           self.checkModifiedOnDisk (editor)
           fileName = editor.getFileName ()
-          options  = readEmbeddedOptions (fileName)   # from `// compile : ...`
           compiler = "g++" if fileName.endswith ((".cc", ".cpp", ".cxx")) else "gcc"
+          options  = readEmbeddedOptions (fileName, compiler = compiler)   # `// compile : ...` (-G, -P)
           binary   = self.outputBinary (fileName)
           self.runCommand (compiler + " " + options + " " + fileName + " -o " + binary + " && " + binary)
 
@@ -339,8 +340,8 @@ class ViewWindow (MainWindow):
        if editor != None :
           self.checkModifiedOnDisk (editor)
           fileName = editor.getFileName ()
-          options  = readEmbeddedOptions (fileName)   # from `// compile : ...`
           compiler = "g++" if fileName.endswith ((".cc", ".cpp", ".cxx")) else "gcc"
+          options  = readEmbeddedOptions (fileName, compiler = compiler)   # `// compile : ...` (-G, -P)
           binary   = self.outputBinary (fileName)
           self.runTerminal ("mkdir -p " + os.path.dirname (binary) + " && " +
                             compiler + " -g -O0 " + options + " " +
@@ -402,6 +403,23 @@ class ViewWindow (MainWindow):
        if proc.returncode != 0 :
           print ("cmm compile failed — see the output above")
           return
+
+       # The generated .cpp #includes "precompiled.h" (c2cpp.precompiled_header)
+       # and carries its options in a trailing `// compile:` comment
+       # (c2cpp: -P Qt5Widgets -lstdc++ -fPIC). Keep a copy of
+       # precompiled.h next to the generated file, so the quoted
+       # #include finds it when Project / Run C++ File using GCC or
+       # Debug C++ File using GDB compiles the .cpp (readEmbeddedOptions
+       # reads the trailing comment).
+       precompiled = os.path.join (out_dir, "precompiled.h")
+       if not os.path.isfile (precompiled) :
+          source = os.path.join (root, "grm", "precompiled.h")
+          if os.path.isfile (source) :
+             shutil.copyfile (source, precompiled)
+          else :
+             with open (precompiled, "w") as f :
+                f.write ("#include <QtCore>\n#include <QtGui>\n"
+                         "#include <QtWidgets>\n")
 
        # Show both generated files (the .py ends up as the current tab),
        # then run the .py unbuffered so its output streams into Info.
