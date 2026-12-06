@@ -22,9 +22,19 @@ Artifacts in `_output/generate/` per program:
 
 - `<program>.asm` — disassembly listing of the emitted machine code
 - `<program>.cc` — copy of the source
-- `<program>.sh` — launcher script (runs the example through
-  `cmm/cmm_iced.py`; the raw machine code cannot run standalone — it
-  carries baked absolute addresses of libc functions)
+- `<program>.loader.c` — a standalone C loader: the machine code and the
+  data area are embedded as byte arrays together with a relocation table;
+  at startup it `mmap`s the code and data and rewrites the absolute
+  addresses (libc functions through `dlsym`, data through the data area
+  offset), so the executable does not depend on the addresses of the
+  generating process; compiled by `gcc` with the runtime library
+  `cminirt/cminirt.c` into `<program>.bin`
+- `<program>.bin` — the standalone executable, run it directly
+- `<program>.sh` — launcher script (execs `./<program>.bin`)
+
+The test itself runs the examples in-process (`mmap` + `ctypes`), the
+`.bin` files are an additional artifact — check them by running the
+`<program>.sh` launchers.
 
 ### test_llvm.py — LLVM backend
 
