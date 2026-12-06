@@ -6,6 +6,8 @@ _output/
 
 # Build artifacts: language projects share lang/_build/<project>/
 lang/_build/
+# cmini test: copied sources and build artifacts (tests/test_compile_cmini.py)
+_build/
 *.o
 *.bin
 
