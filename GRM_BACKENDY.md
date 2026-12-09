@@ -75,8 +75,8 @@ vypisovat `&` (dřív generoval `if (false) { send ("&"); }`).
 
 ```sh
 cd grm
-python3 toparser.py  ../cmm/cmm.g -o /tmp/pybackend/cmm_parser.py
-python3 toproduct.py --parser cmm_parser ../cmm/cmm.g \
+python3 toparser.py  ../cmm-example/cmm.g -o /tmp/pybackend/cmm_parser.py
+python3 toproduct.py --parser cmm_parser ../cmm-example/cmm.g \
         -o /tmp/pybackend/cmm_product.py
 # + code/lexer.py, input.py, output.py a main.py (Parser/Product)
 python3 main.py /abc/grm/tests/parsers/cmm_min.cc

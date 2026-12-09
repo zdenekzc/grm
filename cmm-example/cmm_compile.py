@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """cmm_compile.py — compile one .t source with artifacts under _output/.
 
-Runs cmm/cmm_run.py from the project root — .t sources reference data
+Runs cmm-example/cmm_run.py from the project root — .t sources reference data
 files like "set/json.t" relative to the cwd, so the compile must not
 change directory — and relocates the generated <name>_output.py /
 <name>_output.cpp one directory up, to _output/<source directory
@@ -13,7 +13,7 @@ not component.t.py).
 Used by the IDE's "Run T File" action (view/view.py), which afterwards
 loads both generated files into the editor and runs the .py.
 
-Usage: python3 cmm/cmm_compile.py <example path>
+Usage: python3 cmm-example/cmm_compile.py <example path>
 """
 
 from __future__ import print_function
@@ -42,7 +42,7 @@ def main () :
     if not os.path.isdir (nested) :
         os.makedirs (nested)
 
-    cmd = [sys.executable, os.path.join (ROOT, "cmm", "cmm_run.py"),
+    cmd = [sys.executable, os.path.join (ROOT, "cmm-example", "cmm_run.py"),
            "-o", OUT_DIR, rel]
     proc = subprocess.run (cmd, cwd = ROOT)
     if proc.returncode != 0 :

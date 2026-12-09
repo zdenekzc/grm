@@ -14,7 +14,7 @@ build: cmm_parser.rs lexer.rs view_introspect.rs rust_view.rs
 	rustc --edition 2021 -A warnings rust_view.rs -o $(BIN)
 
 cmm_parser.rs lexer.rs view_introspect.rs: translate-cmm.sh \
-        ../../../cmm/cmm.g ../textio.rs gen-view.py
+        ../../../cmm-example/cmm.g ../textio.rs gen-view.py
 	sh translate-cmm.sh
 
 run: build

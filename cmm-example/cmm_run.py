@@ -10,8 +10,8 @@ sys.path.insert (1, os.path.join (work_dir, "..", "view")) # util
 sys.path.insert (2, os.path.join (work_dir, "..", "code"))
 sys.path.insert (3, os.path.join (work_dir, "..", "grm"))
 
-cmm_dir = os.path.join (work_dir, "..", "cmm")
-# The generated parser and product live directly in cmm/ and are kept in
+cmm_dir = os.path.join (work_dir, "..", "cmm-example")
+# The generated parser and product live directly in cmm-example/ and are kept in
 # git (they are the backbone of the compiler).
 tmp_dir = work_dir
 

@@ -20,7 +20,7 @@ $(OUT)/jview/MainWindow.class: $(SOURCES)
 	javac -encoding UTF-8 -d $(OUT) $(SOURCES)
 
 src/jview/cmm_parser.java src/jview/cmm_product.java src/jview/textio.java: \
-		../../../cmm/cmm.g ../textio.java translate-cmm.sh
+		../../../cmm-example/cmm.g ../textio.java translate-cmm.sh
 	sh translate-cmm.sh
 
 run: build

@@ -44,11 +44,11 @@ import os, sys, shutil, argparse, subprocess, filecmp
 # ---------------------------------------------------------------------------
 # Cesty: testovací soubor leží v tests/, k modulům musíme nahoru.
 # grm/ musí být v sys.path PŘED code_base — repo modul, ne stdlib `code`
-# (stejné pořadí jako v cmm/cmm_run.py).
+# (stejné pořadí jako v cmm-example/cmm_run.py).
 
 HERE = os.path.dirname (os.path.abspath (__file__))
 ROOT = os.path.abspath (os.path.join (HERE, ".."))
-for sub in ["", "grm", "code", "view", "cmm"] :
+for sub in ["", "grm", "code", "view", "cmm-example"] :
    path = os.path.join (ROOT, sub) if sub else ROOT
    if path not in sys.path :
       sys.path.insert (0, path)

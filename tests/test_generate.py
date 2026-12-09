@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-test_generate.py — testy pro cmm/cmm_generate.py (iced-x86 backend).
+test_generate.py — testy pro cmm-example/cmm_generate.py (iced-x86 backend).
 
 Překládá a spouští C-- programy z tests/examples/ celým kompilátorem:
 
@@ -19,7 +19,7 @@ Každý příklad musí doběhnout (main returned: 0) a skončit očekávaným
 
 Při překladu vznikají v _output/generate/ soubory <program>.asm
 (dis-asm listing), kopie zdrojáku <program>.cc a spouštěč
-<program>.sh (spustí příklad přes cmm/cmm_iced.py). Surový .bin se
+<program>.sh (spustí příklad přes cmm-example/cmm_iced.py). Surový .bin se
 neukládá — kód má zapecované absolutní adresy libc funkcí, samostatně
 by nespustil.
 
@@ -40,11 +40,11 @@ import os, sys, io, re, ctypes, contextlib, tempfile
 # ---------------------------------------------------------------------------
 # Cesty: testovací soubor leží v tests/, k modulům musíme nahoru.
 # grm/ musí být v sys.path PŘED code_base — repo modul, ne stdlib `code`
-# (stejné pořadí jako v cmm/cmm_run.py).
+# (stejné pořadí jako v cmm-example/cmm_run.py).
 
 HERE = os.path.dirname (os.path.abspath (__file__))
 ROOT = os.path.abspath (os.path.join (HERE, ".."))
-for sub in ["", "grm", "code", "view", "cmm"] :
+for sub in ["", "grm", "code", "view", "cmm-example"] :
    path = os.path.join (ROOT, sub) if sub else ROOT
    if path not in sys.path :
       sys.path.insert (0, path)
@@ -96,7 +96,7 @@ def run_example (name, expected_last, verbose = False) :
    compiler.extension_modules = [ sys.modules ["cmm_set"],
                                   sys.modules ["cmm_generate"] ]
    # Stub hlavičky (stdio.h, stdlib.h, ...) pro #include v C-- zdrojácích.
-   compiler.addInclDir (os.path.join (ROOT, "cmm", "include"))
+   compiler.addInclDir (os.path.join (ROOT, "cmm-example", "include"))
 
    buf = io.StringIO ()
    olddir = os.getcwd ()

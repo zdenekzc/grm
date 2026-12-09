@@ -3,8 +3,8 @@
 Status: 2026-12-06
 
 This document describes the language accepted by the C-- compiler in this
-repository: the grammar `cmm/cmm.g`, the hand-written semantic layer
-`cmm/cmm_comp.py` / `cmm/cmm_product.py`, and the `.t` extensions implemented
+repository: the grammar `cmm-example/cmm.g`, the hand-written semantic layer
+`cmm-example/cmm_comp.py` / `cmm-example/cmm_product.py`, and the `.t` extensions implemented
 on top of the generated parser. It is a subset of C++ with a few
 grm-specific additions.
 
@@ -15,14 +15,14 @@ Parts of the compiler:
 
 | file | role |
 |---|---|
-| `cmm/cmm.g` | grammar (grm format); generates `cmm_parser.py` and `cmm_product.py` |
-| `cmm/cmm_comp.py` | semantic analysis, scopes, lowering, `.t` DSL extensions |
-| `cmm/cmm_product.py` | text output of the parsed program |
-| `cmm/c2cpp.py`, `cmm/c2py.py` | translation to C++ / Python |
-| `cmm/cmm_generate.py` | x86-64 machine code (iced-x86, executed via `ctypes`) |
-| `cmm/cmm_llvm.py` | LLVM IR (llvmlite, MCJIT) |
-| `cmm/cmm_run.py` | front end: parse a source, write `_output.cpp` and `_output.py` |
-| `cmm/include/` | stub headers for `#include` |
+| `cmm-example/cmm.g` | grammar (grm format); generates `cmm_parser.py` and `cmm_product.py` |
+| `cmm-example/cmm_comp.py` | semantic analysis, scopes, lowering, `.t` DSL extensions |
+| `cmm-example/cmm_product.py` | text output of the parsed program |
+| `cmm-example/c2cpp.py`, `cmm-example/c2py.py` | translation to C++ / Python |
+| `cmm-example/cmm_generate.py` | x86-64 machine code (iced-x86, executed via `ctypes`) |
+| `cmm-example/cmm_llvm.py` | LLVM IR (llvmlite, MCJIT) |
+| `cmm-example/cmm_run.py` | front end: parse a source, write `_output.cpp` and `_output.py` |
+| `cmm-example/include/` | stub headers for `#include` |
 
 Input files are ordinary text files, usually `.t` or `.cc`; the extension does
 not change the language. A program is a sequence of declarations.
@@ -123,8 +123,8 @@ The lexer contains a C preprocessor. Supported directives:
 - `#pragma` (plus a few grm-specific pragmas such as `include_dir`,
   `ignore_macro`, `tolerate_missing_include`)
 
-`#include` searches the compiler include path; `cmm/cmm_run.py` adds the
-`cmm/include` directory with stub headers:
+`#include` searches the compiler include path; `cmm-example/cmm_run.py` adds the
+`cmm-example/include` directory with stub headers:
 
 ```
 assert.h  iostream  stdio.h  stdlib.h  time.h
@@ -285,7 +285,7 @@ empty in the grammar, so `new int *` is not accepted.
 
 The grammar parses the left operand as a logical-or expression, the middle of
 `?:` as an assignment expression, and the **right operand as a logical-or
-expression** (not as an assignment expression; `cmm/cmm.g:676`):
+expression** (not as an assignment expression; `cmm-example/cmm.g:676`):
 
 ```
 logical_or_expr ( op assignment-expression | '?' assignment-expr ':' logical_or_expr )?
@@ -532,13 +532,13 @@ types for `stencil` (section 8.1) but not for `template`, which is why
 
 ## 7. Translation targets
 
-`cmm/cmm_run.py` parses the source and writes `<name>_output.cpp` and
+`cmm-example/cmm_run.py` parses the source and writes `<name>_output.cpp` and
 `<name>_output.py`. The other front ends use the same parser and compiler:
 
 - `c2cpp.py` — C++ output (Qt-aware),
 - `c2py.py` — Python output,
 - `cmm_generate.py` — x86-64 machine code emitted directly (iced-x86,
-  executed through `ctypes`; `cmm/cmm_iced.py` runs it),
+  executed through `ctypes`; `cmm-example/cmm_iced.py` runs it),
 - `cmm_llvm.py` — LLVM IR through llvmlite, JIT via MCJIT.
 
 These are implementation targets, not part of the language definition.
@@ -551,7 +551,7 @@ example `/abc/cecko/cmm`).
 ### 8.1 stencil
 
 A named template with textual instantiation and name mangling
-(`cmm/cmm.g:1544`, hooks in `cmm_comp.py:3388`):
+(`cmm-example/cmm.g:1544`, hooks in `cmm_comp.py:3388`):
 
 ```c++
 stencil access <typename T>
@@ -574,7 +574,7 @@ access <int> numeric;     // creates numeric_value, numeric_set, numeric_get
 ### 8.2 SIGNAL / SLOT
 
 The grammar has a dedicated expression rule for the Qt macros
-(`cmm/cmm.g:407`), so type arguments are accepted:
+(`cmm-example/cmm.g:407`), so type arguments are accepted:
 
 ```c++
 connect (this, SIGNAL (clicked ()), this, SLOT (setValue (int)));
@@ -657,5 +657,5 @@ Compared to full C++ (and to the grammar in `/abc/cecko/cmm`):
   `short int`, `long int`, `long long int`;
 - integer suffix `ULL` / `LLU` is not recognized by the lexer;
 - `template <typename T> void f (T a)` needs `typename T a`;
-- only the small stub header set in `cmm/include` is available for
+- only the small stub header set in `cmm-example/include` is available for
   `#include`.

@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 GRM=$(cd ../../../grm && pwd)
-G=$(cd ../../../cmm && pwd)/cmm.g
+G=$(cd ../../../cmm-example && pwd)/cmm.g
 python3 "$GRM/cparser.py" "$G" --java --ns jview \
         --class Parser --code src/jview/cmm_parser.java
 python3 "$GRM/cproduct.py" "$G" --java --ns jview \

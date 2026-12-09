@@ -285,7 +285,7 @@ class GenerateModule (object) :
        # Přeložený program uložíme i na disk: CLI režim (win is None) →
        # _output/generate/<program>.asm (dis-asm listing), kopie zdrojáku
        # <program>.cc a spouštěč <program>.sh (spustí příklad přes
-       # cmm/cmm_iced.py). Jméno vezmeme ze vstupního souboru
+       # cmm-example/cmm_iced.py). Jméno vezmeme ze vstupního souboru
        # (dama.cc → dama). Surový strojový kód (.bin) neukládáme —
        # má zapecované absolutní adresy libc funkcí (printf, ...),
        # samostatně by nespustil; samostatný ELF by vyžadoval

@@ -11,7 +11,7 @@ LLVM backend.
 
 Compiles each example from [`tests/examples/`](examples/) with the full
 compiler (`cmm_parser` + `cmm_comp`) and runs it through
-`cmm/cmm_generate.py`, which emits x86-64 machine code directly
+`cmm-example/cmm_generate.py`, which emits x86-64 machine code directly
 (iced-x86, RWX memory via `mmap`, called through `ctypes`).
 
 Checks per example: `main ()` runs (the `main returned:` line appears)
@@ -38,7 +38,7 @@ The test itself runs the examples in-process (`mmap` + `ctypes`), the
 
 ### test_llvm.py — LLVM backend
 
-The same examples through `cmm/cmm_llvm.py`: the compiler emits LLVM IR
+The same examples through `cmm-example/cmm_llvm.py`: the compiler emits LLVM IR
 (llvmlite) which is JIT-executed via MCJIT. Same checks as above.
 
 Artifacts in `_output/llvm/` per program:
@@ -52,7 +52,7 @@ Artifacts in `_output/llvm/` per program:
 
 Reads the example list from `view/tools.ini` (the same manifest the
 IDE's Examples menu uses), compiles each `.t` example with
-`cmm/cmm_run.py` and runs the generated Python for a few seconds —
+`cmm-example/cmm_run.py` and runs the generated Python for a few seconds —
 GUI examples are expected to stay alive (TIMEOUT = pass), console
 examples to exit cleanly.
 
@@ -64,7 +64,7 @@ The generated `<name>_output.py` gets the executable bit.
 
 The same machinery, for the `set/` sample sources (JSON, XML, text
 I/O). Generated outputs go to `_output/set/`. The compile must run
-from the repository root — `cmm/cmm_set.py` reads its data files
+from the repository root — `cmm-example/cmm_set.py` reads its data files
 (`set/json.t`, ...) relative to the cwd.
 
 ### test_parser_in_vala.py, test_parser_in_python.py, test_parser_in_csharp.py, test_parser_in_cpp.py, test_parser_in_java.py, test_parser_in_rust.py — parser packages
@@ -74,7 +74,7 @@ builds a self-contained package in `_output/parser_in_<lang>/` that
 the user can inspect and run on its own:
 
 - the generated parser and product for `tests/grammar/pas.g` and
-  `cmm/cmm.g` (the same settings as the Grammar menu actions)
+  `cmm-example/cmm.g` (the same settings as the Grammar menu actions)
 - a `<name>_main.<ext>` wiring parser + product together
 - the supporting runtime sources copied next to them
   (`lang/vala/textio.vala` for vala, `code/lexer.py` + `input.py` +
@@ -96,7 +96,7 @@ Status: **vala** fully works -- including the degraded
 declaration-only — a bare generated parser has the semantic predicates
 (`is_expression`, ...) only as stubs, so it cannot tell statements
 like `x = 1 + 2 * 3;` from declarations; the real implementations live
-in the compiler (`cmm/cmm.g` → `cmm_comp.CmmCustomCompiler`).
+in the compiler (`cmm-example/cmm.g` → `cmm_comp.CmmCustomCompiler`).
 `cmm_demo.cc` exercises that degraded parse (statements) but finishes
 without `error ()`. `cmm_quicksort.cc` stays as a vala-only case (it
 pins the degraded GLib-critical parse); python, csharp, cpp, java and
@@ -140,7 +140,7 @@ python3 tests/test_parser_in.py --lang all
 | `strings.cc` | `std::string` operations | needs `std::string` — not supported by C-- yet |
 
 The first seven are the ones the test suites run. printf calls resolve
-to libc at run time; the stub headers in `cmm/include/` provide the
+to libc at run time; the stub headers in `cmm-example/include/` provide the
 declarations for the `#include` lines.
 
 ### t-examples/ — `.t` GUI examples

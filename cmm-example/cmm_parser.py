@@ -2698,16 +2698,16 @@ class Parser (Lexer) :
    def is_template_name (self, item) :
       return False
 
-   def is_signal_slot (self, item) :
+   def is_signal_slot (self) :
       return False
 
    def on_middle_bit_not_expr (self, item) :
       pass
 
-   def is_mul (self, item) :
+   def is_mul (self) :
       return False
 
-   def is_add (self, item) :
+   def is_add (self) :
       return False
 
    def on_expr (self, item) :

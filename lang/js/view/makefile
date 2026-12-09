@@ -10,7 +10,7 @@
 build: cmm_parser.js cmm_product.js lexer.js demo.cc
 
 cmm_parser.js cmm_product.js lexer.js: translate-cmm.sh \
-        ../../../cmm/cmm.g ../textio.js
+        ../../../cmm-example/cmm.g ../textio.js
 	sh translate-cmm.sh
 
 demo.cc: ../../../tests/parsers/cmm_demo.cc

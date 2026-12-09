@@ -9,7 +9,7 @@ slouží jako orientační mapa projektu.
 ### grm — generátor parserů (jádro projektu)
 
 - Adresář `grm/` — napsaný v Pythonu. Gramatika se zapisuje v EBNF-like
-  notaci s atributy (např. `cmm/cmm.g`, `lang/pascal/pas.g`).
+  notaci s atributy (např. `cmm-example/cmm.g`, `lang/pascal/pas.g`).
 - Nástroje: `grammar.py` (model gramatiky), `toparser.py` (generování
   rekurzivního sestupu), `cparser.py`, `pparser.py` (generátory pro C a
   Pascal), `toproduct.py`/`cproduct.py`/`pproduct.py` (produkty),
@@ -21,14 +21,14 @@ slouží jako orientační mapa projektu.
 
 ### cmm — překladač jazyka C-- (hlavní aplikační příklad)
 
-- Adresář `cmm/`. Vstupní gramatika je `cmm/cmm.g` — z ní grm generuje
+- Adresář `cmm-example/`. Vstupní gramatika je `cmm-example/cmm.g` — z ní grm generuje
   parser (`cmm_parser.py`) a produkt (`cmm_product.py`).
 - Překladač: `cmm_compile.py` / `cmm_comp.py`, backendy `cmm_iced.py`
   (JIT/exekuce přes iced-x86) a `cmm_llvm.py` (LLVM).
 - Podpůrné moduly jsou ve `code/` (sdílené s view; původem z projektu
-  simple-view). Pozor: kopie modulů přímo v `cmm/` nejsou referencí,
+  simple-view). Pozor: kopie modulů přímo v `cmm-example/` nejsou referencí,
   referencí je `code/` (viz poznámka v README a MEMORY).
-- Příklady programů v C--: `tests/examples/`, další v `cmm/examples/`.
+- Příklady programů v C--: `tests/examples/`, další v `cmm-example/examples/`.
 - Tento projekt se odlišuje právě cmm napsaným v Pythonu — cmm vzniklo
   jako jeden z prvních experimentů s AI, již v květnu 2026.
 

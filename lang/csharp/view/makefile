@@ -19,7 +19,7 @@ $(BIN): MainWindow.cs Program.cs cmm_parser.cs cmm_product.cs ../textio.cs
 	mcs -target:winexe -out:$@ -r:System.Windows.Forms -r:System.Drawing \
 	    MainWindow.cs Program.cs cmm_parser.cs cmm_product.cs ../textio.cs
 
-cmm_parser.cs cmm_product.cs: ../../../cmm/cmm.g translate-cmm.sh
+cmm_parser.cs cmm_product.cs: ../../../cmm-example/cmm.g translate-cmm.sh
 	sh translate-cmm.sh
 
 run: $(BIN)

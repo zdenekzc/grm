@@ -2,8 +2,8 @@
 # product.py - obsah AST jako text pro Parser output v js-view.
 #
 # Zdroj prelozi cmm parserem s REALNYMI predikaty
-# (cmm/cmm_comp.py: CmmCustomCompiler - is_expression, ...) a vysledek
-# vypise produktem cmm/cmm_product.py (cproduct) - temer zdrojovy text.
+# (cmm-example/cmm_comp.py: CmmCustomCompiler - is_expression, ...) a vysledek
+# vypise produktem cmm-example/cmm_product.py (cproduct) - temer zdrojovy text.
 # To je stejna cesta jako v lang/rust/view/product.py; parse ve
 # jsview.html pouziva generovany JS parser se stuby predikatu.
 
@@ -15,7 +15,7 @@ root = os.path.dirname (os.path.dirname (os.path.dirname (work_dir)))
 sys.path.insert (1, os.path.join (root, "view"))   # util
 sys.path.insert (2, os.path.join (root, "code"))
 sys.path.insert (3, os.path.join (root, "grm"))
-sys.path.insert (4, os.path.join (root, "cmm"))
+sys.path.insert (4, os.path.join (root, "cmm-example"))
 
 import io, contextlib
 
@@ -40,7 +40,7 @@ compiler.extension_modules = [ sys.modules ["cmm_set"],
                                sys.modules ["cmm_llvm"],
                                sys.modules ["cmm_generate"] ]
 # stub hlavicky (stdio.h, ...) pro #include v C-- zdrojacich
-compiler.addInclDir (os.path.join (root, "cmm", "include"))
+compiler.addInclDir (os.path.join (root, "cmm-example", "include"))
 compiler.openFile (sys.argv [1])
 compiler.compile_program ()
 compiler.close ()

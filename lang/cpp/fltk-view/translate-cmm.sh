@@ -19,7 +19,7 @@ from cparser import CParser
 from cproduct import CProduct
 
 g = Grammar ()
-g.openFile (os.path.join (root, "cmm", "cmm.g"))
+g.openFile (os.path.join (root, "cmm-example", "cmm.g"))
 g.parseRules ()
 g.close ()
 

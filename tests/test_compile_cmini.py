@@ -21,7 +21,7 @@ Skript:
 Překladač běží s makry __cplusplus (hlavičky používají extern "C" a nullptr),
 USE_LEXER (lexer.c místo lex.c, jako cmini/Makefile) a __CMM__. Hlavičky se
 hledají v _work/compat (naše náhradní), cmini/ownheaders, cmini, asm, cminirt
-a cmm/include (stub hlavičky našeho překladače).
+a cmm-example/include (stub hlavičky našeho překladače).
 
 Výstupy: _build/cmini/_work/<jméno>.cpp (vygenerované C++),
 _build/cmini/_work/compat/ (náhradní hlavičky).
@@ -40,11 +40,11 @@ import os, sys, shutil, argparse
 # ---------------------------------------------------------------------------
 # Cesty: testovací soubor leží v tests/, k modulům musíme nahoru.
 # grm/ musí být v sys.path PŘED code_base — repo modul, ne stdlib `code`
-# (stejné pořadí jako v cmm/cmm_run.py).
+# (stejné pořadí jako v cmm-example/cmm_run.py).
 
 HERE = os.path.dirname (os.path.abspath (__file__))
 ROOT = os.path.abspath (os.path.join (HERE, ".."))
-for sub in ["", "grm", "code", "view", "cmm"] :
+for sub in ["", "grm", "code", "view", "cmm-example"] :
    path = os.path.join (ROOT, sub) if sub else ROOT
    if path not in sys.path :
       sys.path.insert (0, path)
@@ -429,7 +429,7 @@ def translate_one (rel, verbose = False) :
          compiler.addInclDir (COMPAT)
       else :
          compiler.addInclDir (os.path.join (BUILD, d))
-   compiler.addInclDir (os.path.join (ROOT, "cmm", "include"))
+   compiler.addInclDir (os.path.join (ROOT, "cmm-example", "include"))
    for macro, value in DEFINES :
       compiler.addMacro (macro, value)
 

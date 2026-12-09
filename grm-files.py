@@ -11,7 +11,7 @@
 #
 # Na rozdil od /abc/compare/compiler-files.py:
 #   - Makefile se vynecha, jen kdyz ho vygeneroval grm-makefiles.py,
-#   - vygenerovane parsery (cmm/cmm_parser.py, ...) se NEVYNECHAJI - jsou
+#   - vygenerovane parsery (cmm-example/cmm_parser.py, ...) se NEVYNECHAJI - jsou
 #     zamerne v repozitari (git), zaloha odpovida stavu repozitare,
 #   - adresare ze subdir_keep_list se zalohuji cele, i soubory .bin, .o, ...
 #     (seznam je prazdny)

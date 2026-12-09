@@ -9,7 +9,7 @@ build: translate.sh compile.sh $(OUT)/cmm_test.bin
 $(OUT)/cmm_test.bin: $(GENERATED) compile.sh
 	sh compile.sh
 
-$(GENERATED): translate.sh ../../cmm/cmm.g textio.rs
+$(GENERATED): translate.sh ../../cmm-example/cmm.g textio.rs
 	sh translate.sh
 
 clean:

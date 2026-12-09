@@ -1,7 +1,7 @@
 # Generated documentation build (docs/tools/md2lout.py)
 docs/_output/
 
-# Generated cmm parser/product (cmm/cmm_run.py)
+# Generated cmm parser/product (cmm-example/cmm_run.py)
 _output/
 
 # Build artifacts: language projects share lang/_build/<project>/

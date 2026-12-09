@@ -378,7 +378,7 @@ test "$fail" -eq 0
 
 TESTS = [
    ("pas", "tests/grammar/pas.g", "module_decl", ".pas", True),
-   ("cmm", "cmm/cmm.g",           "declaration_list", ".cc", False),
+   ("cmm", "cmm-example/cmm.g",           "declaration_list", ".cc", False),
 ]
 
 # grammars whose structure base class (CmmBasic) is not declared in the
@@ -755,7 +755,7 @@ def run_python (out_dir, name, data_path) :
 
 # NOTE_QUICKSORT: proč se cmm_quicksort.cc v balíčcích neopakuje.
 # Vygenerovaný parser má sémantické predikáty (is_expression, is_mul, ...)
-# jen jako stuby (vrací False) — v reálném použití (cmm/cmm.g → C--
+# jen jako stuby (vrací False) — v reálném použití (cmm-example/cmm.g → C--
 # compiler) je implementuje cmm_comp.CmmCustomCompiler. Příkazy typu
 # `x = 1 + 2 * 3;` proto holý parser neumí rozeznat od deklarací.
 # cmm_min.cc je proto úmyslně jen deklarace (parsery ho zvládnou ve

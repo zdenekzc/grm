@@ -13,7 +13,7 @@ work_dir = os.path.abspath (sys.path [0])
 # The application lives in view/, the shared modules one level up.
 module_dirs = [ os.path.join ("..", "code"),
                 os.path.join ("..", "grm"),
-                os.path.join ("..", "cmm") ]
+                os.path.join ("..", "cmm-example") ]
 
 for local_dir in module_dirs :
     sys.path.insert (1, os.path.join (work_dir, local_dir)) # Debian 10, Python 2
@@ -353,7 +353,7 @@ class ViewWindow (MainWindow):
 
        backend is "--iced" (native code into RWX memory via iced-x86,
        the default of cmm_iced.py) or "--llvm" (LLVM IR through
-       llvmlite MCJIT). cmm/cmm_iced.py resolves its own paths from
+       llvmlite MCJIT). cmm-example/cmm_iced.py resolves its own paths from
        its script directory, so the working directory does not
        matter."""
        if backend not in ("--iced", "--llvm") :
@@ -362,7 +362,7 @@ class ViewWindow (MainWindow):
        if editor != None :
           self.checkModifiedOnDisk (editor)
           root = os.path.dirname (os.path.abspath (sys.path [0]))
-          iced = os.path.join (root, "cmm", "cmm_iced.py")
+          iced = os.path.join (root, "cmm-example", "cmm_iced.py")
           fileName = os.path.abspath (editor.getFileName ())
           llvm_args = "--llvm " if backend == "--llvm" else ""
           self.runCommand (sys.executable + " " + _shell_quote (iced) + " " +
@@ -372,7 +372,7 @@ class ViewWindow (MainWindow):
        """Convert the current .t source to .cpp and .py under _output/,
        show both in the editor and run the generated .py.
 
-       The conversion is cmm/cmm_compile.py (wraps cmm_run.py so the
+       The conversion is cmm-example/cmm_compile.py (wraps cmm_run.py so the
        files land in _output/<source dir>/ and the .t stays clean); it
        runs synchronously so the generated files exist before we load
        them."""
@@ -395,7 +395,7 @@ class ViewWindow (MainWindow):
        py_path  = os.path.join (out_dir, out_base + ".py")
 
        root = os.path.dirname (os.path.abspath (sys.path [0]))
-       compile_script = os.path.join (root, "cmm", "cmm_compile.py")
+       compile_script = os.path.join (root, "cmm-example", "cmm_compile.py")
        proc = subprocess.run ([sys.executable, compile_script, src],
                               capture_output = True, text = True)
        sys.stdout.write (proc.stdout)

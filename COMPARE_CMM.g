@@ -4,13 +4,13 @@ Datum: 2026-12-06
 
 Porovnání gramatik a ověření chování našeho překladače na malých vzorcích
 i na testech z cecka. Tvrzení o syntaxi jsou ověřená spuštěním
-`python3 cmm/cmm_run.py` nad testovacími vstupy.
+`python3 cmm-example/cmm_run.py` nad testovacími vstupy.
 
 ## 1. Co přesně proti sobě stojí
 
 | soubor | řádků | co to je |
 |---|---:|---|
-| `cmm/cmm.g` | 1650 | naše gramatika C-- pro grm, cíl Python (`cmm_parser.py`, `cmm_product.py`) |
+| `cmm-example/cmm.g` | 1650 | naše gramatika C-- pro grm, cíl Python (`cmm_parser.py`, `cmm_product.py`) |
 | `/abc/compare/cmm-grm-py/cmm.g` | 1650 | **bajtově shodná** s naší (odtud se synchronizuje) |
 | `/abc/grm/cmm/cmm_comp.py` | – | ruční sémantika a rozšíření parseru (`.t` DSL, Qt, stencil) |
 | `/abc/cecko/cmm/cmm.g` | 2286 | plná C-- gramatika pro generátor `gram`, cíl C++ (`comp.cc`, `cmm-classes.cc`, …) |
@@ -22,7 +22,7 @@ pravidel ukázalo, že `/abc/compare/cmm-grm/cmm.g` a `/abc/cecko/cmm/cmm.g`
 mají **stejnou množinu pravidel a stejné terminály** (jediný rozdíl je pořadí
 alternativ v `entry_declarator` a primitivní pravidla
 `number`/`string_literal`/`character_literal`/`real_number`). Naproti tomu
-naše `cmm/cmm.g` je jiný, starší/okleštěný port se změněným modelem AST
+naše `cmm-example/cmm.g` je jiný, starší/okleštěný port se změněným modelem AST
 (`CmmExpr`/`CmmStat`/`CmmDecl` místo `CmmItem`/`CmmType`/`CmmDecl`)
 a s vlastními přírůstky (`stencil`, `SIGNAL`/`SLOT`).
 
@@ -70,7 +70,7 @@ na naší gramatice.
 | členský inicializátor se složenými závorkami `: m {a,b}` a šablonové argumenty báze | `cmm.g:2104` | ✗ |
 | brace-init call `T{a,b}` | `cmm.g:984` | ✗ |
 | Céčkový cast s ukazatelem `(int *) p` | `cmm.g:934` | ✗ (`) expected, tokenText=*`) |
-| `new int *` (pointer specifier v `new`) | `cmm.g:1673` | ✗ (`ptr_specifier_list` je u nás prázdné, `cmm/cmm.g:1042`) |
+| `new int *` (pointer specifier v `new`) | `cmm.g:1673` | ✗ (`ptr_specifier_list` je u nás prázdné, `cmm-example/cmm.g:1042`) |
 | konverzní operátor `operator T *` | `cmm.g:1544`+ | ✗ |
 | `return {a,b};` (hlavičky/import) | `cmm.g:1388` | ✗ |
 
@@ -87,7 +87,7 @@ na naší gramatice.
 
 **Pravá asociativita přiřazení a ternáru.**
 Cecko: `right:assignment_expr` (`cmm.g:1246`). Náš cmm:
-`right:logical_or_expr` (`cmm/cmm.g:676`, řádek s `right:` je 693).
+`right:logical_or_expr` (`cmm-example/cmm.g:676`, řádek s `right:` je 693).
 Důsledky ověřené na naší gramatice:
 
 - `x = a ? b : c;` **selže** (`Unexpected token, tokenText=?`), zatímco
@@ -106,7 +106,7 @@ Tohle je přesně důvod, proč u nás selže i reálný cecko test `enumqual.c:
   `L? U? L?`; **`1ULL`/`1LLU` selže** (`Unexpected token, tokenText=L/U`).
   Cecko je používá běžně (`tests-cmm/intwidth.c`,
   `tests/examples/cmmfeat.cc:113`).
-- Typové výrazy: náš `type_specifier` (`cmm/cmm.g:905`) neumí samotné
+- Typové výrazy: náš `type_specifier` (`cmm-example/cmm.g:905`) neumí samotné
   `signed`/`unsigned` ani `short int`, `long int`, `long long int`,
   `long unsigned` atd. Cecko má bohatší `simple_type` (`cmm.g:1494`)
   a test `unsigned.c` staví právě na `unsigned`/`signed` bez `int`.
@@ -122,16 +122,16 @@ Tohle je přesně důvod, proč u nás selže i reálný cecko test `enumqual.c:
 ## 4. Co umí náš cmm navíc
 
 - **`stencil`** – pojmenovaná šablona s textovým manglingem a vlastní
-  instanciací (`cmm/cmm.g:1544`, hooky `on_stencil_params`/
+  instanciací (`cmm-example/cmm.g:1544`, hooky `on_stencil_params`/
   `on_stencil_declaration` v `cmm_comp.py:3388`). V cecku nic takového není;
   v našich příkladech se ale nepoužívá.
 - **`SIGNAL`/`SLOT`** – zvláštní pravidlo `signal_slot_expr`
-  (`cmm/cmm.g:407`, predikát `is_signal_slot` v `cmm_comp.py:2424`), které
+  (`cmm-example/cmm.g:407`, predikát `is_signal_slot` v `cmm_comp.py:2424`), které
   rozparsuje i `SLOT(setValue(int))` s typem v argumentu. Cecko to nepotřebuje,
   protože Qt makra expanduje preprocesor z reálných hlaviček; sekce
   `Q_SIGNALS`/`Q_SLOTS` řeší `import.cc`.
 - **Hooky na vlastní binární operátory** `custom_mul`/`custom_add`
-  (`cmm/cmm.g:582`, `593`; `is_mul`/`is_add` v `cmm_comp.py` vrací `False`)
+  (`cmm-example/cmm.g:582`, `593`; `is_mul`/`is_add` v `cmm_comp.py` vrací `False`)
   – příprava na DSL operátory, cecko nic.
 - **`.t` DSL nad C--** – `CmmExtCompiler` (`cmm_comp.py:2499+`) přidává
   `extension Class`, bloky `code`/`run`/`store`/`into`, vlastnosti widgetů,
@@ -153,7 +153,7 @@ qualcall.c:11   ) expected, tokenText=::             (p->Base::f)
 ```
 
 (`convop.c` u nás navíc spadne už na chybějící stub `string.h` – v
-`cmm/include` jsou jen `assert.h`, `iostream`, `stdio.h`, `stdlib.h`,
+`cmm-example/include` jsou jen `assert.h`, `iostream`, `stdio.h`, `stdlib.h`,
 `time.h`; to je ale otázka stubů, ne gramatiky.)
 
 ## 6. Co s tím
@@ -166,7 +166,7 @@ i `cmm_comp.py`, `cmm_product.py` a backendy.
 Podle nákladů:
 
 1. **Levné a užitečné hned (jen gramatika/lexer):** opravit
-   `right:logical_or_expr` → `right:assignment_expr` (`cmm/cmm.g:693`),
+   `right:logical_or_expr` → `right:assignment_expr` (`cmm-example/cmm.g:693`),
    doplnit `ULL/LLU` do `numericSuffix`, rozšířit `type_specifier` na plný
    `simple_type`, naplnit `ptr_specifier_list` (`cmm.g:1042`) kvůli
    `(int *)p`, `new int*` a `operator T*`.
@@ -177,5 +177,5 @@ Podle nákladů:
    plná registrace šablonových parametrů.
 
 Referencí pro „co je správně“ může být přímo `/abc/compare/cmm-grm/cmm.g`
-(jazykově totožný s ceckem) a chování cecka `comp.cc`; naše `cmm/cmm.g`
+(jazykově totožný s ceckem) a chování cecka `comp.cc`; naše `cmm-example/cmm.g`
 je vůči němu zúžená varianta, ne novější jazyk.

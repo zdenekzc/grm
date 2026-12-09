@@ -16,7 +16,7 @@ build: src/cmm_parser.rs src/lexer.rs src/view_introspect.rs Cargo.toml \
 	CARGO_TARGET_DIR=$(OUT) cargo build --release
 
 src/cmm_parser.rs src/lexer.rs src/view_introspect.rs: translate-cmm.sh \
-        ../../../cmm/cmm.g ../textio.rs ../view/gen-view.py
+        ../../../cmm-example/cmm.g ../textio.rs ../view/gen-view.py
 	sh translate-cmm.sh
 
 run: build

@@ -3,13 +3,13 @@
 # grm-makefiles.py - generuje Makefile pro projekt grm
 #                    (styl /abc/compare/compiler-makefiles.py)
 #
-#   python3 grm-makefiles.py            Makefile (hlavni adresar), grm/, cmm/, tests/
+#   python3 grm-makefiles.py            Makefile (hlavni adresar), grm/, cmm-example/, tests/
 #   python3 grm-makefiles.py --print    jen vypis na standardni vystup
 #   python3 grm-makefiles.py --force    prepsat i Makefile, ktery negeneroval tento skript
 #
 # Podadresare:
 #   grm/    generator parseru (Python, nic se nepreklada)
-#   cmm/    prekladac C-- (Python); parser cmm_parser.py se generuje
+#   cmm-example/    prekladac C-- (Python); parser cmm_parser.py se generuje
 #           z cmm.g (grm/toparser.py), znacka v $(BUILD) - generovani bezi
 #           znovu jen kdyz se gramatika nebo generatory zmenily
 #   tests/  testy (test_parser_in.py, test_generate.py, test-llvm.py)
@@ -377,7 +377,7 @@ def source_modules (base_dir) :
 
    d = Module ("", "")
    d.subdir ("grm")
-   d.subdir ("cmm")
+   d.subdir ("cmm-example")
    d.subdir ("tests")
 
    d.rule ("test", "", "$(MAKE) -C tests test", phony = True)
@@ -409,7 +409,7 @@ def source_modules (base_dir) :
 
    # -- cmm: prekladac C-- (Python); parser z cmm.g generuje grm/toparser.py --
 
-   d = Module ("CMM", "cmm")
+   d = Module ("CMM", "cmm-example")
 
    # generovani parseru: znacka v $(BUILD) - toparser.py nemeni soubory, ktere
    # vysly stejne, proto znacka (jinak by se toparser spoustel stale);

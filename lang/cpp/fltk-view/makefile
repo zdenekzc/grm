@@ -27,7 +27,7 @@ $(BIN): fltk-view.cc cmm_parser.cpp cmm_product.cpp $(RUNTIME)
 	$(CXX) $(CXXFLAGS) -I. fltk-view.cc cmm_parser.cpp cmm_product.cpp \
 	      textio.cc envio.cc str.cc conv.cc inf.cc $(LDLIBS) -o $@
 
-cmm_parser.h cmm_parser.cpp: ../../../cmm/cmm.g translate-cmm.sh
+cmm_parser.h cmm_parser.cpp: ../../../cmm-example/cmm.g translate-cmm.sh
 	sh translate-cmm.sh
 
 run: $(BIN)

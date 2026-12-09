@@ -44,7 +44,7 @@ sh run-example.sh tests/examples/dama.cc --parse
 
 `make` volá `translate-cmm.sh` (stejné generátory jako rust-view):
 
-- `grm/cparser.py cmm/cmm.g --rust` → `src/cmm_parser.rs`,
+- `grm/cparser.py cmm-example/cmm.g --rust` → `src/cmm_parser.rs`,
 - `../textio.rs` → `src/lexer.rs`,
 - `../view/gen-view.py` → `src/view_introspect.rs` (introspekce
   `type_name`/`subitems`/`properties` je sdílená s textovým rust-view).
@@ -94,4 +94,4 @@ Cargo výstupy jsou v `.gitignore`. Cargo používá
 Stejně jako v rust-view: in-process parse používá generovaný Rust parser
 se stuby predikátů (strom je u složitějších příkladů degradovaný),
 záložka **Parser output** spouští `python3 ../view/product.py <zdroj>`
-— skutečný překladač `cmm/cmm_comp.py` s reálnými predikáty.
+— skutečný překladač `cmm-example/cmm_comp.py` s reálnými predikáty.

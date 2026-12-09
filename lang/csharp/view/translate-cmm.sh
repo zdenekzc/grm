@@ -3,7 +3,7 @@
 set -e
 cd "$(dirname "$0")"
 GRM=$(cd ../../../grm && pwd)
-G=$(cd ../../../cmm && pwd)/cmm.g
+G=$(cd ../../../cmm-example && pwd)/cmm.g
 python3 "$GRM/cparser.py" "$G" --csharp --ns SharpView \
         --class Parser --code cmm_parser.cs
 python3 "$GRM/cproduct.py" "$G" --csharp --ns SharpView \

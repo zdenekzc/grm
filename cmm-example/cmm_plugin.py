@@ -69,12 +69,12 @@ class Plugin (CodePlugin) :
 
        # absolute: the IDE may run from any working directory
        root = os.path.dirname (os.path.dirname (os.path.abspath (__file__)))
-       self.grammarFileName = os.path.join (root, "cmm", "cmm.g")
+       self.grammarFileName = os.path.join (root, "cmm-example", "cmm.g")
 
        # self.parserFileName = self.win.outputFileName ("cmm_parser.py")
        # self.productFileName = self.win.outputFileName ("cmm_product.py")
 
-       self.basicCompilerFileName = os.path.join (root, "cmm", "cmm_comp.py")
+       self.basicCompilerFileName = os.path.join (root, "cmm-example", "cmm_comp.py")
 
        self.compilerFileName = self.basicCompilerFileName
        # self.compilerClassName = "CmmCompiler"
@@ -84,20 +84,20 @@ class Plugin (CodePlugin) :
 
        # stub headers (stdio.h, ...) for #include in C-- sources, the
        # same directory cmm_iced.py / cmm_run.py pass to addInclDir
-       self.compilerOptions = "-I " + os.path.join (root, "cmm", "include")
+       self.compilerOptions = "-I " + os.path.join (root, "cmm-example", "include")
 
-       self.extensionFileNames = [ os.path.join (root, "cmm", "cmm_llvm.py"),
-                                    os.path.join (root, "cmm", "cmm_generate.py") ]
-       # self.extensionFileNames = [ "cmm/cmm_kit.py", "cmm/cmm_set.py", "cmm/cmm_llvm.py" , "cmm/cmm_generate.py"  ]
+       self.extensionFileNames = [ os.path.join (root, "cmm-example", "cmm_llvm.py"),
+                                    os.path.join (root, "cmm-example", "cmm_generate.py") ]
+       # self.extensionFileNames = [ "cmm-example/cmm_kit.py", "cmm-example/cmm_set.py", "cmm-example/cmm_llvm.py" , "cmm-example/cmm_generate.py"  ]
 
-       self.cppWriterFileName = os.path.join (root, "cmm", "c2cpp.py")
+       self.cppWriterFileName = os.path.join (root, "cmm-example", "c2cpp.py")
        # self.cppClassName = "ToCpp"
        # self.cppClassName = "ToQtCpp"
        self.cppClassName = "ToCustomCpp"
 
        self.cppSimpleClassName = "ToCpp"
 
-       self.pythonWriterFileName = os.path.join (root, "cmm", "c2py.py")
+       self.pythonWriterFileName = os.path.join (root, "cmm-example", "c2py.py")
        # self.pythonClassName = "ToPy"
        # self.pythonClassName = "ToExtPy"
        # self.pythonClassName = "ToQtPy"

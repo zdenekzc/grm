@@ -102,15 +102,15 @@ $(BUILD)/cmm-grammar.stamp: $(GRAMMAR_DEPS)
 	cd $(GRM_DIR) && python3 cparser.py --cpp --lexer envio.h \
 	   --lexer-class EnvInput --class CmmParser --lexer-alias CmmLexer \
 	   --namespace-open OPEN_NAMESPACE --namespace-close CLOSE_NAMESPACE \
-	   --members ../cmm/cmm_members \
-	   --parser-members ../cmm/cmm_members/CmmParser.inc \
-	   --header ../cmm/cmm_parser.hpp --code ../cmm/cmm_parser.cpp ../cmm/cmm.g
+	   --members ../cmm-example/cmm_members \
+	   --parser-members ../cmm-example/cmm_members/CmmParser.inc \
+	   --header ../cmm-example/cmm_parser.hpp --code ../cmm-example/cmm_parser.cpp ../cmm-example/cmm.g
 
 	cd $(GRM_DIR) && python3 cproduct.py --cpp --class CmmProduct \
 	   --super TextOutput --parser cmm_parser.hpp \
 	   --namespace-open OPEN_NAMESPACE --namespace-close CLOSE_NAMESPACE \
-	   --members ../cmm/cmm_members \
-	   --header ../cmm/cmm_product.hpp --code ../cmm/cmm_product.cpp ../cmm/cmm.g
+	   --members ../cmm-example/cmm_members \
+	   --header ../cmm-example/cmm_product.hpp --code ../cmm-example/cmm_product.cpp ../cmm-example/cmm.g
 ```
 
 Vygenerované soubory:
@@ -314,11 +314,11 @@ ls /tmp/cecko_gen
 cd /abc/boef/grm
 python3 cparser.py  --cpp --lexer envio.h --lexer-class EnvInput \
         --class CmmParser --lexer-alias CmmLexer \
-        --header ../cmm/cmm_parser.hpp --code ../cmm/cmm_parser.cpp \
-        ../cmm/cmm.g
+        --header ../cmm-example/cmm_parser.hpp --code ../cmm-example/cmm_parser.cpp \
+        ../cmm-example/cmm.g
 python3 cproduct.py --cpp --class CmmProduct --super TextOutput \
-        --header ../cmm/cmm_product.hpp --code ../cmm/cmm_product.cpp \
-        ../cmm/cmm.g
+        --header ../cmm-example/cmm_product.hpp --code ../cmm-example/cmm_product.cpp \
+        ../cmm-example/cmm.g
 
 # stejný lexer:
 sha256sum /abc/cecko/gram/textio.h /abc/boef/utils/textio.h

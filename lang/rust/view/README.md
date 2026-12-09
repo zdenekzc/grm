@@ -31,7 +31,7 @@ sh run-example.sh tests/examples/dama.cc --parse
 
 `make` volá `translate-cmm.sh`:
 
-- `grm/cparser.py cmm/cmm.g --rust` → `cmm_parser.rs`,
+- `grm/cparser.py cmm-example/cmm.g --rust` → `cmm_parser.rs`,
 - `../textio.rs` → `lexer.rs`,
 - `gen-view.py` → `view_introspect.rs`.
 
@@ -70,8 +70,8 @@ In-process parse používá generovaný Rust parser, který má sémantické
 predikáty (`is_expression`, …) jen jako stuby — u složitějších příkladů
 je strom degradovaný (stejně jako ve vala-view). Záložka **Parser
 output** proto spouští `python3 product.py <zdroj>`, tedy skutečný
-překladač `cmm/cmm_comp.py` s reálnými predikáty a produkt
-`cmm/cmm_product.py`.
+překladač `cmm-example/cmm_comp.py` s reálnými predikáty a produkt
+`cmm-example/cmm_product.py`.
 
 Řádky začínající `#` (`#include`, `#define`) se pro in-process parser
 nahradí prázdnými řádky, aby čísla řádků ve stromu odpovídala zdroji.

@@ -2,7 +2,7 @@
 """Smoke-test the .t GUI examples (tests/t-examples/).
 
 For each example listed in view/tools.ini:
-  1. compile  — run cmm/cmm_run.py to produce <name>_output.py
+  1. compile  — run cmm-example/cmm_run.py to produce <name>_output.py
   2. start    — execute the generated <name>_output.py with a short timeout
   3. judge    — TIMEOUT (still alive after timeout = "running OK"),
                 EXIT0 (exited cleanly within timeout), or
@@ -55,7 +55,7 @@ _RESET   = "\x1b[0m"
 
 
 def compile_one (path) :
-    """Run cmm/cmm_run.py on `path` (repo-relative). Returns
+    """Run cmm-example/cmm_run.py on `path` (repo-relative). Returns
     (ok, generated_py, stderr_tail).
 
     Compile from the repository root: cmm_set.py reads its data files
@@ -77,7 +77,7 @@ def compile_one (path) :
         os.makedirs (nested)
     generated = os.path.join (final_dir, os.path.splitext (name) [0] + "_output.py")
     out_base = os.path.splitext (name) [0] + "_output"
-    cmd = [sys.executable, os.path.join (ROOT, "cmm", "cmm_run.py"),
+    cmd = [sys.executable, os.path.join (ROOT, "cmm-example", "cmm_run.py"),
            "-o", OUT_DIR, path]
     try :
         proc = subprocess.run (cmd, capture_output = True, text = True,

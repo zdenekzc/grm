@@ -17,7 +17,7 @@ build: cmm_parser.vala cmm_product.vala
 	      cmm_parser.vala cmm_product.vala --pkg gtk+-3.0 \
 	      -o $(CURDIR)/$(OUT)/vala-view.bin
 
-cmm_parser.vala cmm_product.vala: ../../../cmm/cmm.g translate-cmm.sh
+cmm_parser.vala cmm_product.vala: ../../../cmm-example/cmm.g translate-cmm.sh
 	sh translate-cmm.sh
 
 build-pas: pas_parser.vala pas_product.vala

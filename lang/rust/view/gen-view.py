@@ -31,7 +31,7 @@ for sub in ["grm", "code"] :
 from grammar import Grammar
 from cparser import CParser
 
-GRAMMAR = os.path.join (ROOT, "cmm", "cmm.g")
+GRAMMAR = os.path.join (ROOT, "cmm-example", "cmm.g")
 
 
 def q (text) :

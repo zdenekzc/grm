@@ -69,8 +69,8 @@ sh _output/parser_in_js/run.sh
 Ručně pro `cmm.g`:
 
 ```sh
-python3 grm/cparser.py cmm/cmm.g --js --class Parser --code /tmp/cmm_parser.js
-python3 grm/cproduct.py cmm/cmm.g --js --parser cmm_parser --code /tmp/cmm_product.js
+python3 grm/cparser.py cmm-example/cmm.g --js --class Parser --code /tmp/cmm_parser.js
+python3 grm/cproduct.py cmm-example/cmm.g --js --parser cmm_parser --code /tmp/cmm_product.js
 node --check /tmp/cmm_parser.js
 ```
 
