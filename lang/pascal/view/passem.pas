@@ -25,6 +25,9 @@
                     the first version the arguments fit, arguments for value, const, var and
                     untyped parameters, default values, procedure variables, type casts
                     (SubroutineCall, InvokeCall, CompatiblePar of exprevl)
+     statements     (statevl) boolean conditions, ordinal case selector and its labels, ordinal
+                    for variable and its bounds, with over records and classes, raise and on
+                    with classes, left side of assignments, call statements
 
   Used units: <searchDir><name>.pas is parsed and the declarations of its interface (with its
   own used units) are visible in the module. Standard identifiers (unit System) as in std.pas of
@@ -182,6 +185,8 @@ type
     procedure resolveName (node: CmmBasic; const aName: string);
     procedure resolveNode (node: CmmBasic);
     procedure checkBareCall (st: TCallStat);
+    procedure checkCond (node: CmmBasic; e: TExpr; const what: string);
+    procedure checkStat (node: CmmBasic);
     procedure analyze (m: TModule);
     function symbolOf (node: CmmBasic): TSymbol;   // declaration or reference
     function typeOf (t: TType): TSemType;
@@ -922,7 +927,7 @@ var
   w: TWithStat;
   on_item: TOnItem;
   scope: TScope;
-  i, pushed: integer;
+  i, n, pushed: integer;
   t: TSemType;
 begin
   if node = nil then exit;
@@ -961,6 +966,8 @@ begin
       begin
         t := exprType (w.with_list.items [i].expr);
         if (t.tag = PointerTyp) and (t.elem <> nil) then t := t.elem;   // with p^ ... ; p: extended syntax
+        if not (t.base.tag in [UnknownTyp, RecordTyp, ClassTyp, InterfaceTyp]) and (loading = 0) then
+          addMismatch (w.with_list.items [i], 'record, object or class type required in with: ' + t.describe);
         if t.scope <> nil then
         begin
           push (t.scope);
@@ -981,6 +988,9 @@ begin
     // on E: Exception do ...  - E is a variable of the handler
     on_item := TOnItem (node);
     resolveNode (on_item.on_type);
+    t := typeOf (on_item.on_type).base;
+    if (on_item.on_type <> nil) and not (t.tag in [UnknownTyp, ClassTyp]) and (loading = 0) then
+      addMismatch (on_item, 'class type expected in on: ' + t.describe);
     scope := newScope (nil);
     push (scope);
     if on_item.on_ident <> '' then declare (on_item, on_item.on_ident, VarSym, on_item.on_type);
@@ -995,10 +1005,17 @@ begin
     if node is TExpr then
       exprType (TExpr (node))
     else if node is TAssignStat then
-      checkAssign (node, exprType (TAssignStat (node).left_expr), exprType (TAssignStat (node).right_expr),
-                   TAssignStat (node).right_expr)
+    begin
+      n := Length (mismatches);
+      checkStat (node);   // left side
+      if n = Length (mismatches) then
+        checkAssign (node, exprType (TAssignStat (node).left_expr), exprType (TAssignStat (node).right_expr),
+                     TAssignStat (node).right_expr);
+    end
     else if node is TCallStat then
-      checkBareCall (TCallStat (node));
+      checkBareCall (TCallStat (node))
+    else
+      checkStat (node);
   end;
 end;
 
@@ -1009,11 +1026,109 @@ var
   e: TExpr;
 begin
   e := st.call_expr;
-  if not ((e is TIdentExpr) or (e is TFieldExpr)) then exit;
+  if loading > 0 then exit;
+  if (e is TCallExpr) or (e is TSuperExpr) or (e = nil) then exit;
+  if not ((e is TIdentExpr) or (e is TFieldExpr) or (e is TDirectiveExpr)) then
+  begin
+    // statevl CallEval: "x + 1;", "5;"
+    if not (e is TDerefExpr) and not (e is TIndexExpr) then addMismatch (st, 'procedure call expected');
+    exit;
+  end;
   sym := nil;
   refs.TryGetValue (e, sym);
-  if (sym <> nil) and (sym.kind in [ProcSym, FuncSym, MethodSym]) and (sym.decl is TProcDecl) then
-    checkCall (st, e, nil, exprType (e), sym);
+  if sym = nil then exit;
+  if (sym.kind in [ProcSym, FuncSym, MethodSym]) and (sym.decl is TProcDecl) then
+    checkCall (st, e, nil, exprType (e), sym)
+  else if (sym.kind in [VarSym, ParamSym, FieldSym, ConstSym, EnumConstSym, TypeSym, StdTypeSym,
+                        StdConstSym, ResultSym, ModuleSym, LabelSym]) and
+          not (exprType (e).base.tag in [UnknownTyp, ProcTyp, VariantTyp]) then
+    addMismatch (st, 'procedure call expected: ' + sym.name);
+end;
+
+procedure TSemantics.checkCond (node: CmmBasic; e: TExpr; const what: string);
+var
+  t: TSemType;
+begin
+  if e = nil then exit;
+  t := exprType (e).base;
+  if not (t.tag in [UnknownTyp, BooleanTyp, VariantTyp]) then
+    addMismatch (node, 'boolean expression expected in ' + what + ': ' + t.describe);
+end;
+
+{ statements (statevl: IfEval, WhileEval, RepeatEval, CaseEval, ForEval, RaiseEval, AssignEval) }
+procedure TSemantics.checkStat (node: CmmBasic);
+const
+  ordinal = [UnknownTyp, BooleanTyp, CharTyp, EnumTyp, IntegerTyp];
+var
+  t, l: TSemType;
+  cs: TCaseStat;
+  fs: TForStat;
+  i, k: integer;
+  item: TElemItem;
+  sym: TSymbol;
+  e: TExpr;
+begin
+  if loading > 0 then exit;
+  if node is TIfStat then
+    checkCond (node, TIfStat (node).cond_expr, 'if')
+  else if node is TWhileStat then
+    checkCond (node, TWhileStat (node).cond_expr, 'while')
+  else if node is TRepeatStat then
+    checkCond (node, TRepeatStat (node).until_expr, 'until')
+  else if node is TCaseStat then
+  begin
+    // selector: ordinal (or string, Free Pascal); labels assignable to the selector
+    cs := TCaseStat (node);
+    t := exprType (cs.case_expr).base;
+    if not (t.tag in ordinal + [StringTyp, VariantTyp]) then
+      addMismatch (node, 'ordinal expression expected in case: ' + t.describe)
+    else if cs.case_list <> nil then
+      for i := 0 to High (cs.case_list.items) do
+        if cs.case_list.items [i].sel_list <> nil then
+          for k := 0 to High (cs.case_list.items [i].sel_list.items) do
+          begin
+            item := cs.case_list.items [i].sel_list.items [k];
+            l := exprType (item.low);
+            if not compatible (t, l) then
+              addMismatch (item, 'case label ' + l.describe + ' for selector ' + t.describe)
+            else if (item.high <> nil) and not compatible (t, exprType (item.high)) then
+              addMismatch (item, 'case label ' + exprType (item.high).describe + ' for selector ' + t.describe);
+          end;
+  end
+  else if node is TForStat then
+  begin
+    // control variable: ordinal; bounds assignable to it
+    fs := TForStat (node);
+    t := exprType (fs.var_expr);
+    if not (t.base.tag in ordinal) then
+      addMismatch (node, 'ordinal control variable expected in for: ' + t.describe)
+    else
+    begin
+      l := exprType (fs.from_expr);
+      if not compatible (t, l) then addMismatch (node, 'for: cannot assign ' + l.describe + ' to ' + t.describe);
+      l := exprType (fs.to_expr);
+      if not compatible (t, l) then addMismatch (node, 'for: cannot assign ' + l.describe + ' to ' + t.describe);
+    end;
+  end
+  else if node is TRaiseStat then
+  begin
+    t := exprType (TRaiseStat (node).raise_expr).base;
+    if (TRaiseStat (node).raise_expr <> nil) and not (t.tag in [UnknownTyp, ClassTyp]) then
+      addMismatch (node, 'class expected in raise: ' + t.describe);
+  end
+  else if node is TAssignStat then
+  begin
+    // left side: not a constant, type, procedure or literal
+    e := TAssignStat (node).left_expr;
+    sym := nil;
+    if (e is TIdentExpr) or (e is TFieldExpr) then refs.TryGetValue (e, sym);
+    if (sym <> nil) and (sym.kind in [ConstSym, EnumConstSym, TypeSym, StdTypeSym, StdConstSym,
+                                      ProcSym, StdProcSym, StdFuncSym, ModuleSym, LabelSym]) then
+      addMismatch (node, 'cannot assign to ' + sym.kindName + ' ' + sym.name)
+    else if (e is TIntValueExpr) or (e is TFltValueExpr) or (e is TStrValueExpr) or (e is TNilExpr) or
+            (e is TTermExpr) or (e is TSimpleExpr) or (e is TCompleteExpr) then
+      addMismatch (node, 'variable expected on the left side');
+  end;
 end;
 
 { unit from uses: <searchDir><name>.pas, declarations of its interface (with its own used

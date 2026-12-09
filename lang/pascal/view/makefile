@@ -1,7 +1,7 @@
 # lang/pascal/view: Pascal parser a produkt z lang/pas.g (grm --pascal), Free Pascal / Lazarus
 #
 #   make          vygeneruje pas_parser.pas, pas_product.pas a prelozi pastest (fpc)
-#   make test     pastest na ../p2c/examples/*.pas (parse), vypis produktu, semantika tests/sem.pas, compat.pas, oper.pas, calls.pas
+#   make test     pastest na ../p2c/examples/*.pas (parse), vypis produktu, semantika tests/sem.pas, compat.pas, oper.pas, calls.pas, stat.pas
 #   make test-conv zdroje stareho prevodniku /abc/sim-conv (parse, produkt, semantika)
 #   make view     IDE PasView (lazbuild PasView.lpi; spusteni: $(OUT)/PasView [soubor.pas])
 #   make clean    smaze vygenerovane soubory a binarky
@@ -23,7 +23,7 @@ $(OUT)/pastest: pastest.pas lexerunit.pas passem.pas pas_parser.pas pas_product.
 test: $(OUT)/pastest
 	$(OUT)/pastest ../p2c/examples/*.pas
 	$(OUT)/pastest -p ../p2c/examples/testio.pas > $(OUT)/testio.out && echo "  OK    product ($(OUT)/testio.out)"
-	@for t in sem compat oper calls ; do \
+	@for t in sem compat oper calls stat ; do \
 	   $(OUT)/pastest -s tests/$$t.pas > $(OUT)/$$t.out; \
 	   cmp -s $(OUT)/$$t.out tests/$$t.txt && echo "  OK    semantics (tests/$$t.txt)" || { echo "  FAIL  semantics (diff $(OUT)/$$t.out tests/$$t.txt)"; exit 1; }; done
 
