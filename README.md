@@ -102,13 +102,14 @@ tools (`gram_plugin.py` additionally needs the simple-view environment and Qt).
 
 ## Related projects
 
-- [simple-view](https://github.com/zdenekzc/simple-view) — GUI environment
-  and example grammars; the support modules (`input.py`, `output.py`,
-  `lexer.py`, `code*.py`, `gcc_options.py`) originate there.
 - [plain-grammar](https://github.com/zdenekzc/plain-grammar) — step 1:
   parser generator written in Python.
 - [easy-grammar](https://github.com/zdenekzc/easy-grammar) — step 2:
   object oriented parser generator written in Python.
+- [simple-view](https://github.com/zdenekzc/simple-view) — step 3:
+  parser generator written in Python; GUI environment and example
+  grammars, the support modules (`input.py`, `output.py`, `lexer.py`,
+  `code*.py`, `gcc_options.py`) originate there.
 
 ## License
 
