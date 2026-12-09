@@ -39,9 +39,9 @@ Jazyky:
             (cmm_quicksort vynechán)
     js      CParser/CProduct (js = True) + lang/js/textio.js, node;
             funguje pro pas.g i cmm.g (cmm_quicksort vynechán)
-    pascal  generátor (pparser/pproduct) existuje, runtime ne:
-            textio.pas má jen TTextInput/TTextOutput pro data, ne
-            zdrojový lexér s nextToken/mark/rewind
+    pascal  CParser/CProduct (pascal = True) + lang/pascal/view/lexerunit.pas
+            existují (lang/pascal/view: make), do tohoto testu zatím
+            nejsou zapojené
 
 Vygenerované parsery berou grammar přes stejná nastavení jako menu akce
 "to Vala Parser" v IDE. Příklady (tests/parsers/<name>_<case>.<ext>)
@@ -893,7 +893,7 @@ LANGS = {
       "check" : None,
    },
    "pascal" : {
-      "title" : "pascal (pparser/pproduct, fpc)",
+      "title" : "pascal (cparser/cproduct, fpc)",
       "dir" : "parser_in_pascal",
       "ext" : "pas",
       "generate" : None,
@@ -904,15 +904,14 @@ LANGS = {
       "run_cmd" : "./{name}_test.bin",
       "cases" : {"pas" : True, "cmm" : True},
       "skip_cases" : { },
-      # binio.pas už v lang/pascal/ je, ale generovaný parser extends
-      # Lexer (pparser.py generuje nextToken / mark / rewind / readIdent
-      # volání) — třídu Lexer v Pascalu (obdobu lang/vala/textio.vala)
-      # nikdo nenapsal; textio.pas má jen TTextInput/TTextOutput
-      # pro čtení/zápis dat, ne zdrojový lexér
-      "check" : ("chybí runtime pro pascal: generovaný parser je "
-                 "class (Lexer), ale lexér s nextToken/mark/rewind "
-                 "(obdoba lang/vala/textio.vala) v lang/pascal/ není — "
-                 "textio.pas má jen TTextInput/TTextOutput pro data"),
+      # generátor (cparser/cproduct --pascal) i runtime
+      # (lang/pascal/view/lexerunit.pas, obdoba lang/vala/textio.vala)
+      # existují a lang/pascal/view/makefile je překládá fpc; generate /
+      # write_main / build pro tento test zatím nikdo nenapsal
+      "check" : ("pascal není do testu zapojen: generátor "
+                 "(cparser/cproduct --pascal) a runtime "
+                 "lang/pascal/view/lexerunit.pas existují, "
+                 "chybí generate/write_main/build"),
    },
    "cpp" : {
       "title" : "cpp (cparser/cproduct, g++)",

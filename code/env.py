@@ -30,9 +30,6 @@ import toproduct
 import cparser
 import cproduct
 
-# import pparser
-# import pproduct
-
 # --------------------------------------------------------------------------
 
 class CodePlugin (QObject) :

@@ -156,13 +156,14 @@ Rozhodující je API: aktuální `cparser.py` chce `token`, `tokenKind`
 (`nameToken`, `numberToken`, …), `tokenTxt`, `processSeparator`,
 `readIdent`, `readNumber`, `readReal`, `readQuotedCharAsString`,
 `readQuotedString`, `mark`/`rewind`, `testSymbols`, `getTokenFileInx/Line/Col`.
-`pparser.py` chce `TTextInput` s `TokenKind`, `TokenText`, `NextToken`,
+Dřívější `pparser.py` (dnes odstraněný, Pascal generuje `cparser.py
+--pascal`) chtěl `TTextInput` s `TokenKind`, `TokenText`, `NextToken`,
 `Mark`, `Rewind`, `ReadIdent`, `CheckSeparator`.
 
 ### Přímo použitelné
 
 - `other/mix/pas-parser/textio.pas` — kompletní Pascal lexer pro
-  `pparser.py`/`pproduct.py` (`Parser = class (TTextInput)`).
+  dřívější `pparser.py`/`pproduct.py` (`Parser = class (TTextInput)`).
   Gibbon `binio.pas` se ale nepřeloží (`adr^` nad `Pointer`, `PChar`
   u ShortString); použit byl FPC opravený `/abc/grm/lang/pascal/binio.pas`.
   Kombinace `textio.pas` + tento `binio.pas` projde `fpc` (rc=0).
@@ -215,7 +216,7 @@ Celkem 91 souborů, 1,3 MB. Struktura a stav (do našeho projektu bez
 | `lang/csharp/` | `lexer.cs`, `view/` (WinForms) | lexer starší API; IDE projde `mcs` |
 | `lang/java/` | `lexer.java` (minimální), `view/` (Swing) | IDE projde `javac` |
 | `lang/js/` | `lexer.js`, `view/` (jsview) | lexer starší API; IDE v prohlížeči |
-| `lang/pascal/` | `textio.pas` + `binio.pas` (pparser runtime), `view/` (Lazarus), `p2c/` (Pascal → C), `sem/` (sémantika pas.g), `oberon/` (Oberon → C), `ev3/` (Pascal pro Lego EV3) | runtime projde `fpc`; `pparser` má chybu `string_pole := nil` |
+| `lang/pascal/` | `textio.pas` + `binio.pas` (datové I/O), `view/` (Lazarus, runtime `lexerunit.pas` pro `cparser`/`cproduct --pascal`), `p2c/` (Pascal → C), `sem/` (sémantika pas.g), `oberon/` (Oberon → C), `ev3/` (Pascal pro Lego EV3) | `view/` projde `fpc`; starý `pparser.py`/`pproduct.py` odstraněn |
 | `lang/rust/` | `lexer.rs` (kostra), `example*.rs` | kostra, nepoužitelné bez doplnění |
 | `lang/vala/` | `lexer.vala` (starší API), `textio.vala` (aktuální API z `/abc/grm/lang`), `view/` | `textio.vala` projde `valac -C` |
 | `lang/pas.g` | ukázková gramatika z gibbonu | pro zkoušení backendů |
@@ -248,8 +249,7 @@ Viz `PLAN.md`, úkol 7:
 1. přenést jeden hunk z `/abc/grm/grm/toparser.py` (metody bez parametru);
 2. rozhodnout, zda adaptovat starší lexery (C#, Java, JS, Rust)
    na aktuální API, nebo je nechat jen jako referenci;
-3. doladit cesty v ostatních převzatých `translate.sh`/`makefile` a
-   `pparser` opravit `string_pole := nil`.
+3. doladit cesty v ostatních převzatých `translate.sh`/`makefile`.
 
 Hotovo: grammar pravidlo pro `<set>` u alternativ bez `name:rule`,
 `toproduct.py` (store_orig, catch-all select, `--parser`), ověření Python

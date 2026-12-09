@@ -11,8 +11,8 @@ slouží jako orientační mapa projektu.
 - Adresář `grm/` — napsaný v Pythonu. Gramatika se zapisuje v EBNF-like
   notaci s atributy (např. `cmm-example/cmm.g`, `lang/pascal/pas.g`).
 - Nástroje: `grammar.py` (model gramatiky), `toparser.py` (generování
-  rekurzivního sestupu), `cparser.py`, `pparser.py` (generátory pro C a
-  Pascal), `toproduct.py`/`cproduct.py`/`pproduct.py` (produkty),
+  rekurzivního sestupu), `cparser.py` (generátor pro C, C++, C#, Java,
+  Pascal, Vala, JS, Rust), `toproduct.py`/`cproduct.py` (produkty),
   `tohtml.py`, `tolout.py` (výstupy dokumentace), `recognize.py`
   (testování rozpoznávání), `symbols.py`.
 - Jazyky, pro které se generují parsery: Python, C, Pascal (a dále

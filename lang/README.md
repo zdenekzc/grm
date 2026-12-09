@@ -25,9 +25,9 @@ testSymbols (table)                // rozhodovací množiny
 getTokenFileInx/Line/Col (), error (), stop ()
 ```
 
-`pparser.py` (Pascal) generuje `Parser = class (TTextInput)` a čeká
-`TokenKind`, `TokenText`, `NextToken`, `Mark`, `Rewind`, `ReadIdent`,
-`ReadNumber`, `CheckSeparator`, `Error`. Pozor: `pascal/textio.pas` je
+Pascal generuje `cparser.py --pascal` / `cproduct.py --pascal`, runtime
+(lexér a `Output`) je `pascal/view/lexerunit.pas`; dřívější `pparser.py`
+/ `pproduct.py` byly odstraněny. Pozor: `pascal/textio.pas` je
 datové I/O (`TToken`/`GetToken`/`IdentTxt`), ne zdrojový lexér; originál
 lexéru (gibbon `lex0.pas`) zůstává v `/abc/gibbon/other/pascal/pas/`,
 kopie z `lang/pascal/` byla odstraněna.
@@ -55,7 +55,7 @@ skriptem `grm-makefiles.py`) odstraní tyto výstupy.
 | `java/view/` | gibbon `other/mix/java-view/`, přepracováno | Swing mini IDE **JavaView** nad parserem z `cmm.g`: záložky zdrojů, stromy Classes/AST a Properties přes reflexi veřejných polí AST, skoky na řádek, Parser output přes `product.py` (reálné predikáty) | `cd lang/java/view && make`; `make run` nebo `sh run-example.sh --parse`; projde i `ant`; vyžaduje JDK a X |
 | `js/textio.js` | **`/abc/grm/lang/js/`** (nový port `textio.vala`) | současné API pro `cparser.py --js`: `Lexer` + `Output`, `tokenKind`/`tokenTxt`, `nextToken`, `translate`, `mark`/`rewind`, `readIdent`, `readQuoted*` | **přímo použitelné**; `tests/test_parser_in_js.py` |
 | `js/view/` | gibbon `other/mix/js/jsview.html,jsview.py`, přepsáno | prohlížečové mini IDE (EasyUI + ACE editor + stromy Classes/AST + Properties) nad generovaným JS parserem; Parser output přes `product.py` (reálné predikáty) | `cd lang/js/view && make run`, otevřít `http://localhost:1234/jsview.html`; EasyUI/ACE z CDN |
-| `pascal/textio.pas` | gibbon `other/mix/pas-parser/` | datové I/O (`TToken`, `GetToken`, `IdentTxt`/`NumberTxt`/`StringTxt`), **ne** zdrojový lexér: nemá `NextToken`/`Mark`/`Rewind` | pro `pparser.py` to nestačí — zdrojový lexér chybí; originál `lex0.pas` je v gibbonu `other/pascal/pas/` |
+| `pascal/textio.pas` | gibbon `other/mix/pas-parser/` | datové I/O (`TToken`, `GetToken`, `IdentTxt`/`NumberTxt`/`StringTxt`), **ne** zdrojový lexér: nemá `NextToken`/`Mark`/`Rewind` | zdrojový lexér pro generované parsery je `pascal/view/lexerunit.pas`; originál `lex0.pas` je v gibbonu `other/pascal/pas/` |
 | `pascal/binio.pas` | **`/abc/grm/lang/pascal/`** (ne gibbon) | binární I/O, na kterém `textio.pas` stojí | gibbon verze nešla přeložit (`adr^` nad `Pointer`, `PChar` u ShortString); tato FPC verze projde |
 | `pascal/p2c/` | **gibbon `view/pas/p2c.py` + `pas2c.g`**, adaptováno | převodník Pascal → C: parser generovaný z `lang/pas.g` (toparser), produkt `P2C` nad `code/output.py`; `make run` převede `examples/idedemo.pas` | funkční; `make dialect` zkombinuje i pas2c.g (C-like dialekt, experimentální — `{}` těla kolidují s Pascal komentáři v lexeru); detaily v `pascal/README.md` |
 | `pascal/oberon/` | **gibbon `view/pas/`**: `oberon.g`, `o2c.py`, `oberon_comp.py` | Oberon → C (o2c) a sémantika (Compiler s IDE stuby); `make run` / `make comp` nad `examples/hello.mod` | funkční; dialekt oberon.g: `;`-oddělované příkazy, `RETURN` jako klauzule procedury; adaptace popsány v `oberon/README.md` |

@@ -78,9 +78,7 @@ other by plain file name):
 | `lexer.py`      | Base lexer — reads source text, produces tokens (`token`, `tokenText`) |
 | `toparser.py`   | Generates a recursive-descent parser in Python |
 | `cparser.py`    | Generates a recursive-descent parser in C, C++, C#, Java, Pascal, Vala or Rust (`--c`, `--cpp`, `--csharp`, `--java`, `--pascal`, `--vala`, `--rust`) |
-| `pparser.py`    | Generates a recursive-descent parser in Pascal |
 | `cproduct.py`   | Generates a *product* (AST builder / semantic action skeleton) in C, C++, C#, Java, Pascal, Vala, JavaScript or Rust |
-| `pproduct.py`   | Generates a product in Pascal |
 | `toproduct.py`  | Generates a product in Python |
 | `tocopy.py`     | Copies/transforms the grammar structure |
 | `tohtml.py`     | Renders the grammar as an HTML page |
