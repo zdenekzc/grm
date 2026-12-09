@@ -17,8 +17,9 @@
                     nodes of the tree; the type of every expression (exprTypes): literals, operators,
                     indexes, calls (functions, type casts, standard functions), ^, fields a.b of
                     records, classes and units (refs of TFieldExpr), with (scopes of records and
-                    classes); assignments are checked (simplified AssignmentCompatible) -
-                    mismatches
+                    classes); assignments are checked as in AssignmentCompatible of exprevl
+                    (ordinal types, strings and PChar, untyped pointers, sets, classes and
+                    their interfaces, class of, procedure types, variant) - mismatches
 
   Used units: <searchDir><name>.pas is parsed and the declarations of its interface (with its
   own used units) are visible in the module. Standard identifiers (unit System) as in std.pas of
@@ -57,6 +58,10 @@ type
     parent: TSemType;    // class: parent class
     answer: TSemType;    // procedure type: result
     dynamic: boolean;    // dynamic array
+    ifcs: array of TSemType;   // class, interface: implemented / inherited interfaces
+    params: TParamSect;  // procedure type: parameters (tree)
+    ofObject: boolean;   // procedure type: method pointer (of object)
+    untyped: boolean;    // pointer: untyped (Pointer, @x with $T-)
     function describe: string;
     function base: TSemType;          // subrange => its base type
   end;
@@ -169,9 +174,11 @@ type
     procedure analyze (m: TModule);
     function symbolOf (node: CmmBasic): TSymbol;   // declaration or reference
     function typeOf (t: TType): TSemType;
+    procedure addIfcs (t: TSemType; list: TInterfaceSect);
     function typeOfSym (sym: TSymbol): TSemType;
     function exprType (e: TExpr): TSemType;
     function compatible (l, r: TSemType): boolean;
+    function compatibleProc (l, r: TSemType): boolean;
     function typeOfNode (node: CmmBasic): TSemType;   // expression or type node, nil
   end;
 
@@ -458,6 +465,7 @@ begin
   textType := newType (TextTyp, 'text');
   variantType := newType (VariantTyp, 'variant');
   ptrType := newType (PointerTyp, 'pointer');
+  ptrType.untyped := true;
   objectType := newType (ClassTyp, 'tobject');
   for i := 0 to High (ints) do
     if i = 0 then stdTypes.AddObject (ints [i], intType)
@@ -1137,12 +1145,16 @@ begin
     if typeScopes.TryGetValue (t, scope) then result.scope := scope;
     if TClassType (t).parent <> nil then result.parent := typeOf (TClassType (t).parent)
     else if result <> objectType then result.parent := objectType;
+    addIfcs (result, TClassType (t).ifc_list);
     exit;
   end
   else if t is TInterfaceType then
   begin
     result := newType (InterfaceTyp, '');
+    typeNodes.AddOrSetValue (t, result);
     if typeScopes.TryGetValue (t, scope) then result.scope := scope;
+    addIfcs (result, TInterfaceType (t).ifc_list);
+    exit;
   end
   else if t is TPointerType then
   begin
@@ -1170,6 +1182,8 @@ begin
     result := newType (ProcTyp, '');
     typeNodes.AddOrSetValue (t, result);
     if TProcType (t).answer <> nil then result.answer := typeOf (TProcType (t).answer);
+    result.params := TProcType (t).param_list;
+    result.ofObject := TProcType (t).of_object;
     exit;
   end;
   typeNodes.AddOrSetValue (t, result);
@@ -1492,6 +1506,7 @@ begin
   begin
     result := newType (PointerTyp, '');
     result.elem := exprType (TAdrExpr (e).param);
+    result.untyped := true;   // @x is an untyped pointer ($T-, Free Pascal default)
   end
   else if e is TSetExpr then
   begin
@@ -1518,60 +1533,223 @@ begin
   exprTypes.AddOrSetValue (e, result);
 end;
 
-function derivedFrom (t, base: TSemType): boolean;
+procedure TSemantics.addIfcs (t: TSemType; list: TInterfaceSect);
 var
-  guard: integer;
+  i: integer;
+begin
+  if list = nil then exit;
+  SetLength (t.ifcs, Length (list.items));
+  for i := 0 to High (list.items) do
+    t.ifcs [i] := typeOf (list.items [i].ifc);
+end;
+
+function sameName (a, b: TSemType): boolean;
+begin
+  result := (a.name <> '') and SameText (a.name, b.name);
+end;
+
+{ t is derived from base: parent classes and implemented interfaces (exprevl IsDerivedFrom) }
+function derivedFrom (t, base: TSemType; depth: integer = 0): boolean;
+var
+  guard, i: integer;
 begin
   result := false;
   guard := 0;
+  if depth > 20 then exit;
   while (t <> nil) and (guard < 100) do
   begin
-    if (t = base) or ((t.name <> '') and (t.name = base.name)) then
+    if (t = base) or sameName (t, base) then
     begin
       result := true;
       exit;
     end;
+    for i := 0 to High (t.ifcs) do
+      if (t.ifcs [i] <> nil) and derivedFrom (t.ifcs [i], base, depth + 1) then
+      begin
+        result := true;
+        exit;
+      end;
     t := t.parent;
     Inc (guard);
   end;
 end;
 
-{ assignment l := r (exprevl AssignmentCompatible, simplified) }
+function isCharTyp (t: TSemType): boolean;
+begin
+  result := (t <> nil) and (t.base.tag = CharTyp);
+end;
+
+function isPChar (t: TSemType): boolean;
+begin
+  result := (t.tag = PointerTyp) and isCharTyp (t.elem);
+end;
+
+function isCharArray (t: TSemType): boolean;
+begin
+  result := (t.tag = ArrayTyp) and isCharTyp (t.elem);
+end;
+
+function isWide (t: TSemType): boolean;
+begin
+  result := SameText (t.name, 'widechar');
+end;
+
+{ ordinal types (exprevl CompatibleOrd) }
+function compatibleOrd (l, r: TSemType): boolean;
+begin
+  l := l.base;
+  r := r.base;
+  case l.tag of
+    BooleanTyp: result := r.tag = BooleanTyp;
+    CharTyp:    result := r.tag = CharTyp;
+    EnumTyp:    result := (l = r) or sameName (l, r);
+    IntegerTyp: result := r.tag = IntegerTyp;
+  else
+    result := (l.tag = UnknownTyp) or (r.tag = UnknownTyp);
+  end;
+end;
+
+{ same type for pointer elements, parameters (exprevl EqualTypes, structural for unnamed types) }
+function sameType (a, b: TSemType; depth: integer = 0): boolean;
+begin
+  result := true;
+  if (a = nil) or (b = nil) then exit;
+  a := a.base;
+  b := b.base;
+  if (a = b) or (a.tag = UnknownTyp) or (b.tag = UnknownTyp) then exit;
+  result := false;
+  if (a.tag <> b.tag) or (depth > 10) then exit;
+  case a.tag of
+    BooleanTyp, CharTyp, IntegerTyp, RealTyp, StringTyp, VariantTyp, TextTyp:
+      result := true;
+    EnumTyp, RecordTyp, ClassTyp, InterfaceTyp:
+      result := sameName (a, b);
+    PointerTyp, SetTyp, ArrayTyp, FileTyp, ClassOfTyp:
+      result := a.untyped or b.untyped or sameType (a.elem, b.elem, depth + 1);
+    ProcTyp:
+      result := sameType (a.answer, b.answer, depth + 1);
+  end;
+end;
+
+{ pointers (exprevl CompatiblePtr) }
+function compatiblePtr (l, r: TSemType): boolean;
+begin
+  result := false;
+  if (l.tag <> PointerTyp) or (r.tag <> PointerTyp) then exit;
+  result := l.untyped or r.untyped or (l = r) or sameType (l.elem, r.elem) or
+            (isPChar (l) and (r.elem <> nil) and isCharArray (r.elem.base));   // PChar := @buf
+end;
+
+{ procedure types (exprevl CompatibleSubr): result, number and modes of parameters }
+function paramCount (p: TParamSect): integer;
+var
+  i: integer;
+begin
+  result := 0;
+  if p <> nil then
+    for i := 0 to High (p.items) do Inc (result, Length (p.items [i].items));
+end;
+
+function TSemantics.compatibleProc (l, r: TSemType): boolean;
+var
+  i, k: integer;
+  lp, rp: TParamItem;
+  lk, rk: integer;
+begin
+  result := (l.answer = nil) = (r.answer = nil);
+  if result and (l.answer <> nil) then result := sameType (l.answer, r.answer);
+  if not result then exit;
+  if (l.params = nil) or (r.params = nil) then exit;   // unknown: no check
+  result := paramCount (l.params) = paramCount (r.params);
+  if not result then exit;
+  // parameters pairwise: modes and types
+  i := 0; k := 0; lk := 0; rk := 0;
+  while result and (i <= High (l.params.items)) and (k <= High (r.params.items)) do
+  begin
+    lp := l.params.items [i];
+    rp := r.params.items [k];
+    if lp.mode <> rp.mode then result := false
+    else if (lp.typ <> nil) and (rp.typ <> nil) and not sameType (typeOf (lp.typ), typeOf (rp.typ)) then
+      result := false;
+    Inc (lk);
+    Inc (rk);
+    if lk >= Length (lp.items) then begin Inc (i); lk := 0; end;
+    if rk >= Length (rp.items) then begin Inc (k); rk := 0; end;
+  end;
+end;
+
+{ assignment l := r (exprevl AssignmentCompatible) }
 function TSemantics.compatible (l, r: TSemType): boolean;
 begin
   l := l.base;
   r := r.base;
   result := true;
-  if (l.tag in [UnknownTyp, VariantTyp]) or (r.tag in [UnknownTyp, VariantTyp]) then exit;
+  if (l.tag = UnknownTyp) or (r.tag = UnknownTyp) then exit;
+  result := false;
+
+  // unassignable types
+  if l.tag in [VoidTyp, TypeTyp, NilTyp, FileTyp, TextTyp] then exit;
+  if r.tag in [VoidTyp, FileTyp, TextTyp] then exit;
+  if (r.tag = TypeTyp) and (l.tag <> ClassOfTyp) then exit;
+
+  // identical types
+  result := true;
   if l = r then exit;
-  if l.tag = r.tag then
+
+  // variant
+  if l.tag = VariantTyp then
   begin
-    case l.tag of
-      EnumTyp, RecordTyp:
-        result := (l.name <> '') and (l.name = r.name);
-      ClassTyp:
-        result := derivedFrom (r, l);
-      ClassOfTyp:
-        result := (l.elem = nil) or (r.elem = nil) or derivedFrom (r.elem, l.elem);
-    else
-      result := true;
-    end;
+    result := r.tag in [BooleanTyp, IntegerTyp, RealTyp, CharTyp, StringTyp, EnumTyp, VariantTyp, InterfaceTyp];
     exit;
   end;
-  result := false;   // other combinations of different types
+  if r.tag = VariantTyp then
+  begin
+    result := l.tag in [BooleanTyp, IntegerTyp, RealTyp, CharTyp, StringTyp, EnumTyp, InterfaceTyp];
+    exit;
+  end;
+
+  // untyped pointer
+  if (l.tag = PointerTyp) and l.untyped and
+     (r.tag in [PointerTyp, NilTyp, ClassTyp, InterfaceTyp, ClassOfTyp, ProcTyp, ArrayTyp]) then exit;
+  if (r.tag = PointerTyp) and r.untyped and
+     (l.tag in [PointerTyp, ClassTyp, InterfaceTyp, ClassOfTyp, ProcTyp]) then exit;
+  if (l.tag = ArrayTyp) and l.dynamic and (r.tag = PointerTyp) and r.untyped then exit;
+
   case l.tag of
-    ArrayTyp:     result := r.tag = StringTyp;   // array of char := 'text'
-    RealTyp:      result := r.tag = IntegerTyp;
-    StringTyp:    result := r.tag = CharTyp;
-    CharTyp:      result := false;
-    PointerTyp:   result := (r.tag = NilTyp) or ((l.elem <> nil) and (l.elem.tag = CharTyp) and (r.tag = StringTyp)) or
-                            (r.tag in [ClassTyp, ProcTyp]);
-    ClassTyp, InterfaceTyp, ProcTyp:
-                  result := r.tag in [NilTyp, ClassTyp, InterfaceTyp, PointerTyp];
-    ClassOfTyp:   result := (r.tag = NilTyp) or (r.tag = TypeTyp);
-    SetTyp:       result := r.tag = SetTyp;
-    IntegerTyp:   result := false;
-    BooleanTyp:   result := false;
+    StringTyp:
+      result := (r.tag in [StringTyp, CharTyp]) or isCharArray (r) or isPChar (r);
+    PointerTyp:
+      if r.tag = NilTyp then result := true
+      else if isPChar (l) then
+        result := (r.tag in [StringTyp, CharTyp]) or isCharArray (r) or compatiblePtr (l, r)
+      else
+        result := compatiblePtr (l, r);
+    CharTyp:
+      result := (r.tag = CharTyp) and (isWide (l) or not isWide (r));
+    BooleanTyp, EnumTyp, IntegerTyp:
+      result := compatibleOrd (l, r);
+    RealTyp:
+      result := r.tag in [IntegerTyp, RealTyp];
+    ArrayTyp:
+      if l.dynamic then result := (r.tag = NilTyp) or ((r.tag = ArrayTyp) and sameType (l.elem, r.elem))
+      else if isCharArray (l) then result := r.tag in [StringTyp, CharTyp]   // array of char := 'text'
+      else result := (r.tag = ArrayTyp) and (l.name = '') and (r.name = '') and sameType (l, r);
+    SetTyp:
+      result := (r.tag = SetTyp) and ((l.elem = nil) or (r.elem = nil) or compatibleOrd (l.elem, r.elem));
+    ProcTyp:
+      result := (r.tag = NilTyp) or ((r.tag = ProcTyp) and compatibleProc (l, r));
+    ClassTyp, InterfaceTyp:
+      result := (r.tag = NilTyp) or ((r.tag in [ClassTyp, InterfaceTyp]) and derivedFrom (r, l));
+    ClassOfTyp:
+      if r.tag = NilTyp then result := true
+      else if (r.tag in [ClassOfTyp, TypeTyp]) and (r.elem <> nil) and (l.elem <> nil) then
+        result := derivedFrom (r.elem.base, l.elem.base)
+      else
+        result := r.tag in [ClassOfTyp, TypeTyp];
+    RecordTyp:
+      result := (r.tag = RecordTyp) and sameName (l, r);
+  else
+    result := false;
   end;
 end;
 

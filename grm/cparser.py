@@ -1829,20 +1829,28 @@ class CParser (ToParser) :
    def testFromExpression (self, grammar, expr, reduced = False) :
        cnt = len (expr.alternatives)
        start = True
+       default = False
        for alt in expr.alternatives :
            if cnt > 1 :
               cond = self.conditionFromAlternative (grammar, alt.entry_result, alt, test = True)
               if not start :
                  self.send ("else")
-              self.put_if ()
+              if cond == "" :
+                 # alternative without tokens (only <set ...>): the default
+                 # branch, the following alternatives are never tested
+                 default = True
+              else :
+                 self.put_if ()
+                 self.send (cond )
+                 self.put_then ()
               start = False
-              self.send (cond )
-              self.put_then ()
               self.put_begin ()
            self.testFromAlternative (grammar, alt, cnt > 1 or reduced)
            if cnt > 1 :
-              self.put_end ()
-       if cnt > 1 :
+              self.put_end (semicolon = default)
+           if default :
+              break
+       if cnt > 1 and not default :
           self.send ("else")
           self.put_begin ()
           self.put_return ("false")

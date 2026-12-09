@@ -709,8 +709,8 @@ type <select TType> :
    set_type |
    file_type |
    record_type |
+   [ class_of_type ] => class_of_type |
    class_type |
-   class_of_type |
    interface_type |
    proc_type |
    pointer_type |

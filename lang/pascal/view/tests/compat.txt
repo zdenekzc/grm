@@ -1,0 +1,13 @@
+  type: cannot assign real to integer (line 82)
+  type: cannot assign widechar to char (line 83)
+  type: cannot assign integer to tcolor (line 84)
+  type: cannot assign tcolor to integer (line 85)
+  type: cannot assign set of integer to tcolors (line 86)
+  type: cannot assign ppoint to ^integer (line 87)
+  type: cannot assign tother to ishape (line 88)
+  type: cannot assign type tother to tshapeclass (line 89)
+  type: cannot assign tfunc to tproc (line 90)
+  type: cannot assign tshape to variant (line 91)
+  type: cannot assign text to text (line 92)
+  type: cannot assign type tshape to integer (line 93)
+SEM tests/compat.pas: 46 declarations, 95 names, 0 not found, 0 in with, 71 expressions, 0 of unknown type, 12 type mismatches
