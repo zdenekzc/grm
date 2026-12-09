@@ -28,6 +28,11 @@
      statements     (statevl) boolean conditions, ordinal case selector and its labels, ordinal
                     for variable and its bounds, with over records and classes, raise and on
                     with classes, left side of assignments, call statements
+     declarations   (declevl, typeevl) redeclared names, forward classes, method implementations
+                    of unknown classes and methods, headings of implementations, functions
+                    without result type, forward declarations not solved, type identifiers,
+                    parent classes and interfaces, properties (read / write in the class scope,
+                    default array property, property without type from the parent class)
 
   Used units: <searchDir><name>.pas is parsed and the declarations of its interface (with its
   own used units) are visible in the module. Standard identifiers (unit System) as in std.pas of
@@ -134,6 +139,8 @@ type
     allTypes: TList;
     stdTypes: TStringList;     // standard type name -> TSemType
     loading: integer;          // > 0: interface of a used unit (names not found are not reported)
+    forwards: TList;           // forward classes and procedures of the module (checked at the end)
+    intfDepth: integer;        // > 0: declarations of an interface type
     unknownType, voidType, boolType, charType, intType, realType, strType, nilType, ptrType,
     textType, variantType, objectType: TSemType;
     objectCreate: TSymbol;     // TObject.Create
@@ -166,9 +173,12 @@ type
     procedure declMembers (comps: TComponetsSect);
     procedure declParams (params: TParamSect);
     procedure declProc (proc: TProcDecl; inClass: boolean);
+    procedure compareHead (decl, impl: TProcDecl);
     procedure resolveProc (proc: TProcDecl);
     function loadUnit (const aName: string): TSymbol;
     procedure pushImports (imports: TImportSect);
+    procedure checkForwards;
+    procedure declProperty (decl: TPropertyDecl);
   public
     searchDir: string;       // directory of the module: used units <name>.pas
     units: TStringList;      // loaded units (objects = module symbol, nil = not found)
@@ -185,6 +195,7 @@ type
     procedure resolveName (node: CmmBasic; const aName: string);
     procedure resolveNode (node: CmmBasic);
     procedure checkBareCall (st: TCallStat);
+    procedure checkProperties (comps: TComponetsSect; scope: TScope);
     procedure checkCond (node: CmmBasic; e: TExpr; const what: string);
     procedure checkStat (node: CmmBasic);
     procedure analyze (m: TModule);
@@ -376,6 +387,7 @@ begin
   stdTypes := TStringList.Create;
   stdTypes.Sorted := true;
   stdTypes.CaseSensitive := false;
+  forwards := TList.Create;
   units := TStringList.Create;
   units.Sorted := true;
   units.CaseSensitive := false;
@@ -403,6 +415,7 @@ begin
   procScopes.Free;
   procClass.Free;
   units.Free;
+  forwards.Free;
   inherited Destroy;
 end;
 
@@ -441,11 +454,20 @@ end;
 function TSemantics.declare (node: CmmBasic; const aName: string; aKind: TSymbolKind; aTyp: TType): TSymbol;
 var
   s: TScope;
+  old: TSymbol;
 begin
+  s := top;
+  // typeevl Redeclared: the same name twice in a scope (overloaded procedures are allowed)
+  if (node <> nil) and (loading = 0) then
+  begin
+    old := s.findOwn (aName);
+    if (old <> nil) and (old.decl <> nil) and
+       not ((aKind in [ProcSym, FuncSym, MethodSym]) and (old.kind in [ProcSym, FuncSym, MethodSym])) then
+      addMismatch (node, 'identifier redeclared: ' + aName);
+  end;
   result := newSymbol (aName, aKind);
   result.decl := node;
   result.typ := aTyp;
-  s := top;
   result.context := s;
   if (s.owner <> nil) and (s.owner.qual <> '') then result.qual := s.owner.qual + '.' + aName;
   s.add (result);
@@ -633,9 +655,46 @@ begin
       declare (fd.items [k], fd.items [k].name, FieldSym, fd.typ);
   end
   else if sect is TPropertyDecl then
-    declare (sect, TPropertyDecl (sect).name, PropertySym, TPropertyDecl (sect).typ)
+    declProperty (TPropertyDecl (sect))
   else if sect is TProcDecl then
     declProc (TProcDecl (sect), false);
+end;
+
+{ property (typeevl PropertyEval): without a type - from the parent class; default array property }
+procedure TSemantics.declProperty (decl: TPropertyDecl);
+var
+  sym, base: TSymbol;
+  i: integer;
+begin
+  sym := declare (decl, decl.name, PropertySym, decl.typ);
+  if decl.typ = nil then
+  begin
+    base := nil;
+    if top.up <> nil then base := top.up.find (decl.name);
+    if (base <> nil) and (base.kind = PropertySym) then
+      sym.typ := base.typ
+    else if loading = 0 then
+      addMismatch (decl, 'property does not exist in base class: ' + decl.name);
+  end;
+  if decl.a_def_array and (loading = 0) then
+  begin
+    if (decl.param_list = nil) or (Length (decl.param_list.items) = 0) then
+      addMismatch (decl, 'default property without parameters: ' + decl.name);
+    for i := 0 to top.list.Count - 1 do
+      if (TSymbol (top.list [i]) <> sym) and (TSymbol (top.list [i]).kind = PropertySym) and
+         (TSymbol (top.list [i]).decl is TPropertyDecl) and TPropertyDecl (TSymbol (top.list [i]).decl).a_def_array then
+      begin
+        addMismatch (decl, 'default property already defined: ' + decl.name);
+        break;
+      end;
+  end;
+end;
+
+{ "TX = class;" (not "TX = class (TBase);" - a class without new members) }
+function isForwardClass (t: TType): boolean;
+begin
+  result := (t is TClassType) and not TClassType (t).with_body and (TClassType (t).parent = nil) and
+            (TClassType (t).ifc_list = nil);
 end;
 
 procedure TSemantics.declType (decl: TTypeDecl);
@@ -644,16 +703,21 @@ var
 begin
   // forward class "TX = class;" then the full declaration: one symbol
   old := top.findOwn (decl.name);
-  if (old <> nil) and (old.kind = TypeSym) and (old.typ is TClassType) and
-     not TClassType (old.typ).with_body then
+  if (old <> nil) and (old.kind = TypeSym) and isForwardClass (old.typ) then
   begin
+    if isForwardClass (decl.typ) and (loading = 0) then
+      addMismatch (decl, 'two forward class declarations: ' + decl.name);
     sym := old;
     sym.decl := decl;
     sym.typ := decl.typ;
     defs.AddOrSetValue (decl, sym);
   end
   else
+  begin
     sym := declare (decl, decl.name, TypeSym, decl.typ);
+    if isForwardClass (decl.typ) and (loading = 0) then
+      forwards.Add (sym);
+  end;
   declTypeBody (sym, decl.typ);
 end;
 
@@ -710,7 +774,9 @@ begin
     if sym <> nil then sym.scope := scope;
     typeScopes.AddOrSetValue (t, scope);
     push (scope);
+    Inc (intfDepth);   // methods without implementation
     declMembers (TInterfaceType (t).components);
+    Dec (intfDepth);
     pop;
   end;
 end;
@@ -777,6 +843,24 @@ begin
       result := result + IntToStr (ord (p.items [i].mode)) + ':' + typeText (p.items [i].typ) + ';';
 end;
 
+{ declevl CompareHead: the implementation repeats the heading of the declaration (parameters may be
+  omitted) }
+procedure TSemantics.compareHead (decl, impl: TProcDecl);
+var
+  differs: boolean;
+begin
+  if (loading > 0) or (decl = impl) then exit;
+  differs := false;
+  if (decl.style in [ProcedureStyle, FunctionStyle]) and (impl.style in [ProcedureStyle, FunctionStyle]) and
+     (decl.style <> impl.style) then differs := true;
+  if (paramSig (impl.param_list) <> '') and (paramSig (impl.param_list) <> paramSig (decl.param_list)) then
+    differs := true;
+  if (impl.answer <> nil) and (decl.answer <> nil) and (typeText (impl.answer) <> typeText (decl.answer)) then
+    differs := true;
+  if differs then
+    addMismatch (impl, 'declaration of ' + procName (impl) + ' differs from previous declaration');
+end;
+
 { declaration (without an implementation) for the implementation proc: among overloads by
   the parameters; an implementation without parameters belongs to a single declaration }
 function matchDecl (first: TSymbol; proc: TProcDecl; kinds: TSymbolKindSet): TSymbol;
@@ -823,12 +907,21 @@ begin
     cls := lookup (proc.proc_name.id);
     if (cls <> nil) and (cls.scope <> nil) then
       sym := matchDecl (cls.scope.findOwn (name), proc, [MethodSym]);
+    if (loading = 0) and (sym = nil) then
+      // declevl SearchClass, SubrDeclEval
+      if (cls = nil) or (cls.kind <> TypeSym) or not (cls.typ is TClassType) then
+        addMismatch (proc, 'class type expected: ' + proc.proc_name.id)
+      else if (cls.scope <> nil) and (cls.scope.findOwn (name) = nil) then
+        addMismatch (proc, 'undeclared method: ' + proc.proc_name.id + '.' + name)
+      else
+        addMismatch (proc, 'method ' + proc.proc_name.id + '.' + name + ' differs from its declaration');
     if sym = nil then
       sym := declare (proc, proc.proc_name.id + '.' + name, MethodSym, proc.answer)
     else
     begin
       sym.impl := proc;
       defs.AddOrSetValue (proc, sym);
+      compareHead (TProcDecl (sym.decl), proc);
     end;
   end
   else
@@ -836,15 +929,18 @@ begin
     // forward or interface declaration followed by the implementation: one symbol
     old := top.findOwn (name);
     sym := nil;
-    if not inClass then sym := matchDecl (old, proc, [ProcSym, FuncSym]);
+    if not inClass and (proc.body <> nil) then sym := matchDecl (old, proc, [ProcSym, FuncSym]);
     if sym <> nil then
     begin
       sym.impl := proc;
       defs.AddOrSetValue (proc, sym);
+      compareHead (TProcDecl (sym.decl), proc);
     end
     else
     begin
       sym := declare (proc, name, kind, proc.answer);
+      if (loading = 0) and (intfDepth = 0) and (proc.a_forward or inClass or (proc.body = nil) and not proc.a_external) then
+        forwards.Add (sym);
       // overloaded procedure or method: chain of the symbols of the same name
       if (old <> nil) and (old.kind in [ProcSym, FuncSym, MethodSym]) and (old <> sym) then
       begin
@@ -853,6 +949,11 @@ begin
       end;
     end;
   end;
+
+  // declevl SubrBody: function without result type
+  if (loading = 0) and (proc.style = FunctionStyle) and (proc.answer = nil) and
+     not ((sym.decl is TProcDecl) and (TProcDecl (sym.decl).answer <> nil)) then
+    addMismatch (proc, 'function without result type: ' + name);
 
   // own scope: parameters (from the declaration, if the implementation omits them), result,
   // local declarations
@@ -947,11 +1048,22 @@ begin
   begin
     if TAliasType (node).alias_name <> nil then
       resolveName (node, TAliasType (node).alias_name.id);
+    typeOf (TType (node));   // type identifier expected
   end
   else if node is TFieldExpr then
   begin
     resolveNode (TFieldExpr (node).param);
     exprType (TExpr (node));   // the field name by the type of the expression (fieldType)
+  end
+  else if ((node is TClassType) or (node is TInterfaceType) or (node is TRecordType)) and
+          typeScopes.TryGetValue (node, scope) then
+  begin
+    // members: names of property read / write in the scope of the class
+    push (scope);
+    walk (self, node);
+    pop;
+    typeOf (TType (node));   // parent class, interfaces
+    if node is TClassType then checkProperties (TClassType (node).components, scope);
   end
   else if node is TEnumType then
     // declarations only
@@ -1016,6 +1128,45 @@ begin
       checkBareCall (TCallStat (node))
     else
       checkStat (node);
+  end;
+end;
+
+{ property read / write: a field or a method of the class (typeevl ModifyAccess) }
+procedure TSemantics.checkProperties (comps: TComponetsSect; scope: TScope);
+var
+  i, k: integer;
+  g: TDeclGroup;
+  pd: TPropertyDecl;
+
+  procedure check (e: TExpr);
+  var
+    sym: TSymbol;
+  begin
+    if e = nil then exit;
+    if not ((e is TIdentExpr) or (e is TFieldExpr)) then
+    begin
+      addMismatch (e, 'invalid property read / write');
+      exit;
+    end;
+    sym := nil;
+    refs.TryGetValue (e, sym);
+    if (sym <> nil) and not (sym.kind in [FieldSym, MethodSym, VarSym, PropertySym]) then
+      addMismatch (e, 'invalid property read / write: ' + sym.name);
+  end;
+
+begin
+  if (comps = nil) or (loading > 0) then exit;
+  for i := 0 to High (comps.items) do
+  begin
+    g := comps.items [i].members;
+    if g = nil then continue;
+    for k := 0 to High (g.items) do
+      if g.items [k] is TPropertyDecl then
+      begin
+        pd := TPropertyDecl (g.items [k]);
+        check (pd.a_read);
+        check (pd.a_write);
+      end;
   end;
 end;
 
@@ -1178,8 +1329,8 @@ begin
   push (std_scope);
   pushImports (TUnitModule (tree).intf_imports);
   push (result.scope);
-  declGroup (TUnitModule (tree).intf_decl);
   Inc (loading);
+  declGroup (TUnitModule (tree).intf_decl);
   resolveNode (TUnitModule (tree).intf_decl);   // type names of the interface (types of its symbols)
   Dec (loading);
   display := saved;
@@ -1255,6 +1406,32 @@ begin
     resolveNode (TLibraryModule (m).init);
   end;
   SetLength (display, 0);
+  checkForwards;
+end;
+
+{ forward classes completed, forward procedures and methods implemented (typeevl ClsEval_Forward;
+  Free Pascal: forward declaration not solved) }
+procedure TSemantics.checkForwards;
+var
+  i: integer;
+  sym: TSymbol;
+  proc: TProcDecl;
+begin
+  for i := 0 to forwards.Count - 1 do
+  begin
+    sym := TSymbol (forwards [i]);
+    if sym.kind = TypeSym then
+    begin
+      if isForwardClass (sym.typ) then
+        addMismatch (sym.decl, 'incomplete class declaration: ' + sym.name);
+    end
+    else if (sym.decl is TProcDecl) and (sym.impl = nil) then
+    begin
+      proc := TProcDecl (sym.decl);
+      if not (proc.a_abstract or proc.a_external or proc.external_spec) and (proc.body = nil) then
+        addMismatch (proc, 'forward declaration not solved: ' + sym.qual);
+    end;
+  end;
 end;
 
 { ==== types (typeevl, exprevl) ==== }
@@ -1291,7 +1468,9 @@ begin
   begin
     sym := typeOfName (TAliasType (t));
     if sym <> nil then
-      if sym.kind in [TypeSym, StdTypeSym] then result := typeOfSym (sym);
+      if sym.kind in [TypeSym, StdTypeSym] then result := typeOfSym (sym)
+      else if (loading = 0) and (sym.kind <> ModuleSym) then
+        addMismatch (t, 'type identifier expected: ' + sym.name);
     typeNodes.AddOrSetValue (t, result);
     exit;
   end;
@@ -1352,6 +1531,12 @@ begin
     if TClassType (t).parent <> nil then result.parent := typeOf (TClassType (t).parent)
     else if result <> objectType then result.parent := objectType;
     addIfcs (result, TClassType (t).ifc_list);
+    // typeevl ToClass, ToInterface
+    if (loading = 0) and (result.parent <> nil) and not (result.parent.tag in [UnknownTyp, ClassTyp, InterfaceTyp]) then
+      addMismatch (t, 'class type required: ' + result.parent.describe);
+    for i := 0 to High (result.ifcs) do
+      if (loading = 0) and not (result.ifcs [i].tag in [UnknownTyp, InterfaceTyp]) then
+        addMismatch (t, 'interface type required: ' + result.ifcs [i].describe);
     exit;
   end
   else if t is TInterfaceType then

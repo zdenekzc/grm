@@ -590,7 +590,7 @@ property_decl <TPropertyDecl:TDeclSect> :
   ( "nodefault" <set a_nodefault=true> )?
   ( "implements" a_implements:interface_sect )?
 
-  ( ';' "default" <set a_def_array=true> )?
+  ( [ ';' "default" ] => ';' "default" <set a_def_array=true> )?
   ';' ;
 
 /* ---------------------------------------------------------------------- */
