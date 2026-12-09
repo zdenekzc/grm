@@ -3,7 +3,7 @@
 Obdoba `lang/vala/view`, `lang/cpp/fltk-view`, … pro Pascal: parser a produkt
 vygenerované z `../../pas.g` generátory grm s volbou `--pascal`, lexer
 v `lexerunit.pas`. Cíl: IDE v Lazarusu (`PasView.lpi`, `mainwindow.pas`) se
-sémantikou převzatou ze starého převodníku `/abc/gibbon/other/conv/pro`
+sémantikou převzatou ze starého převodníku `/abc/sim-conv/pro`
 (`declevl`, `statevl`, `exprevl`, `typeevl`, `std` - jejich strom má stejná jména
 tříd a položek jako `pas.g`).
 
@@ -38,7 +38,7 @@ zavorky kolem porovnani (`and`, `or` vazou silneji), `copy` a `length`, `ord (to
 
 ## Gramatika pas.g (doplneno 2026-12-04)
 
-Aby prosly zdroje stareho prevodniku (`/abc/gibbon/other/conv/pro`, `list`, `cpp` - 26 souboru,
+Aby prosly zdroje stareho prevodniku (`/abc/sim-conv/pro`, `list`, `cpp` - 26 souboru,
 asi 24 000 radku; parse, vypis produktem a znovu parse):
 volani `f ()`, `;` pred `else` / `end` v `case` a `on`, `^M` (`TCtrlCharExpr`), `TX = class;`
 (trida bez tela, `with_body`), `with e as T do` (`with_item` je vyraz), konstanta zaznamu

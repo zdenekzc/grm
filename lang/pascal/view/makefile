@@ -2,7 +2,7 @@
 #
 #   make          vygeneruje pas_parser.pas, pas_product.pas a prelozi pastest (fpc)
 #   make test     pastest na ../p2c/examples/*.pas (parse), vypis produktu, semantika tests/sem.pas
-#   make test-conv zdroje stareho prevodniku /abc/gibbon/other/conv (parse, produkt, semantika)
+#   make test-conv zdroje stareho prevodniku /abc/sim-conv (parse, produkt, semantika)
 #   make view     IDE PasView (lazbuild PasView.lpi; spusteni: $(OUT)/PasView [soubor.pas])
 #   make clean    smaze vygenerovane soubory a binarky
 #
@@ -26,7 +26,7 @@ test: $(OUT)/pastest
 	$(OUT)/pastest -s tests/sem.pas > $(OUT)/sem.out; cmp -s $(OUT)/sem.out tests/sem.txt && echo "  OK    semantics (tests/sem.txt)" || { echo "  FAIL  semantics (diff $(OUT)/sem.out tests/sem.txt)"; exit 1; }
 
 # zdroje stareho prevodniku (pokud jsou): parse, produkt a znovu parse, semantika
-CONV = /abc/gibbon/other/conv
+CONV = /abc/sim-conv
 test-conv: $(OUT)/pastest
 	@for f in $(CONV)/pro/*.pas $(CONV)/list/*.pas $(CONV)/cpp/*.pas ; do \
 	   $(OUT)/pastest -p $$f > $(OUT)/rt.pas && $(OUT)/pastest $(OUT)/rt.pas > /dev/null || echo "  FAIL  $$f"; done

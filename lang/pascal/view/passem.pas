@@ -1,7 +1,7 @@
 { passem.pas - semantics for the Pascal parser generated from lang/pas.g: symbol tables, name
   resolution, types of expressions (replaces the Python lang/pascal/sem/pas_comp.py).
 
-  As in the old converter (/abc/gibbon/other/conv/pro: declevl, typeevl, statevl, exprevl), the
+  As in the old converter (/abc/sim-conv/pro: declevl, typeevl, statevl, exprevl), the
   semantics runs as separate passes over the parsed tree, not as parser hooks:
 
      declarations   modules, constants, types (enum constants, records and classes with their own
