@@ -33,6 +33,9 @@
                     without result type, forward declarations not solved, type identifiers,
                     parent classes and interfaces, properties (read / write in the class scope,
                     default array property, property without type from the parent class)
+     standard       arguments of ord, pred, succ, low, high, length, copy, inc, dec, include,
+                    exclude, new, dispose, setlength, val, str, read, write ... (exprevl OrdEval,
+                    IncDecEval, NewDisposeEval, FileProc ...)
 
   Used units: <searchDir><name>.pas is parsed and the declarations of its interface (with its
   own used units) are visible in the module. Standard identifiers (unit System) as in std.pas of
@@ -209,6 +212,7 @@ type
     function argCompatible (item: TParamItem; e: TExpr): boolean;
     function testArgs (params: TParamSect; list: TArgSect; var msg: string): boolean;
     function checkCall (node: CmmBasic; func: TExpr; list: TArgSect; f: TSemType; sym: TSymbol): TSemType;
+    function checkStd (const aName: string; list: TArgSect): string;
     function typeOfNode (node: CmmBasic): TSemType;   // expression or type node, nil
   end;
 
@@ -1175,6 +1179,7 @@ procedure TSemantics.checkBareCall (st: TCallStat);
 var
   sym: TSymbol;
   e: TExpr;
+  msg: string;
 begin
   e := st.call_expr;
   if loading > 0 then exit;
@@ -1188,7 +1193,12 @@ begin
   sym := nil;
   refs.TryGetValue (e, sym);
   if sym = nil then exit;
-  if (sym.kind in [ProcSym, FuncSym, MethodSym]) and (sym.decl is TProcDecl) then
+  if sym.kind = StdProcSym then
+  begin
+    msg := checkStd (sym.name, nil);
+    if msg <> '' then addMismatch (st, msg + ' (' + sym.name + ')');
+  end
+  else if (sym.kind in [ProcSym, FuncSym, MethodSym]) and (sym.decl is TProcDecl) then
     checkCall (st, e, nil, exprType (e), sym)
   else if (sym.kind in [VarSym, ParamSym, FieldSym, ConstSym, EnumConstSym, TypeSym, StdTypeSym,
                         StdConstSym, ResultSym, ModuleSym, LabelSym]) and
@@ -1719,6 +1729,8 @@ begin
           (aName = 'ln') or (aName = 'arctan') or (aName = 'frac') or (aName = 'int') or
           (aName = 'pi') then
     result := realType
+  else if (aName = 'copy') and (arg.base.tag = ArrayTyp) then
+    result := arg                 // copy of a dynamic array (CopyEval)
   else if (aName = 'copy') or (aName = 'concat') or (aName = 'paramstr') then
     result := strType
   else if (aName = 'assigned') or (aName = 'odd') or (aName = 'eof') or (aName = 'eoln') then
@@ -1748,10 +1760,15 @@ begin
   if call.list <> nil then n := Length (call.list.items);
   if sym <> nil then
   begin
-    if sym.kind = StdFuncSym then
-      result := stdFuncType (sym.name, call)
-    else if sym.kind = StdProcSym then
-      result := voidType
+    if sym.kind in [StdFuncSym, StdProcSym] then
+    begin
+      if sym.kind = StdFuncSym then result := stdFuncType (sym.name, call) else result := voidType;
+      if loading = 0 then
+      begin
+        msg := checkStd (sym.name, call.list);
+        if msg <> '' then addMismatch (call, msg + ' (' + sym.name + ')');
+      end;
+    end
     else if sym.kind in [TypeSym, StdTypeSym] then
     begin
       result := typeOfSym (sym);    // type cast T (x)
@@ -2477,6 +2494,198 @@ begin
     addMismatch (node, 'no overloaded version of ' + sym.name + ' can be called with these arguments')
   else if count = 1 then
     addMismatch (node, firstMsg + ' (' + sym.name + ')');
+end;
+
+{ arguments of standard procedures and functions (exprevl: OrdEval, PredSuccEval, LowHighEval,
+  LengthEval, CopyEval, IncDecEval, IncludeExcludeEval, NewDisposeEval, SetLengthEval, ValEval,
+  StrEval, FileProc); '' - correct }
+function TSemantics.checkStd (const aName: string; list: TArgSect): string;
+const
+  NotEnough = 'not enough actual parameters';
+  TooMany   = 'too many actual parameters';
+  BadFormat = 'unexpected ":"';
+  BadArg    = 'incompatible argument type';
+  ordinal   = [UnknownTyp, BooleanTyp, CharTyp, EnumTyp, IntegerTyp, VariantTyp];
+var
+  n, i, first: integer;
+  name: string;
+  t, ft: TSemType;
+
+  function arg (k: integer): TSemType;
+  begin
+    result := exprType (list.items [k].value).base;
+  end;
+
+  function plain (k: integer): boolean;   // without ":" width and digits
+  begin
+    result := (list.items [k].width = nil) and (list.items [k].digits = nil);
+  end;
+
+  function isInt (k: integer): boolean;
+  begin
+    result := arg (k).tag in [UnknownTyp, IntegerTyp, VariantTyp];
+  end;
+
+  function isIo (t: TSemType): boolean;    // read, write: ordinal, real, strings
+  begin
+    result := (t.tag in ordinal + [RealTyp, StringTyp]) or isStrLike (t);
+  end;
+
+  { count of arguments in lo..hi, no ":" }
+  function count (lo, hi: integer): string;
+  var
+    k: integer;
+  begin
+    result := '';
+    if n < lo then result := NotEnough
+    else if n > hi then result := TooMany
+    else
+      for k := 0 to n - 1 do
+        if not plain (k) then result := BadFormat;
+  end;
+
+begin
+  result := '';
+  n := 0;
+  if list <> nil then n := Length (list.items);
+  name := LowerCase (aName);
+  if (name = 'ord') or (name = 'pred') or (name = 'succ') then
+  begin
+    result := count (1, 1);
+    if (result = '') and not (arg (0).tag in ordinal) then result := 'ordinal argument required';
+  end
+  else if (name = 'chr') or (name = 'odd') then
+  begin
+    result := count (1, 1);
+    if (result = '') and not isInt (0) then result := BadArg;
+  end
+  else if (name = 'abs') or (name = 'sqr') then
+  begin
+    result := count (1, 1);
+    if (result = '') and not (arg (0).tag in [UnknownTyp, IntegerTyp, RealTyp, VariantTyp]) then result := BadArg;
+  end
+  else if (name = 'low') or (name = 'high') then
+  begin
+    result := count (1, 1);
+    if result = '' then
+    begin
+      t := arg (0);
+      if (t.tag = TypeTyp) and (t.elem <> nil) then t := t.elem.base;
+      if not ((t.tag in ordinal + [StringTyp, ArrayTyp]) or (t.tag = TypeTyp)) then result := BadArg;
+    end;
+  end
+  else if (name = 'sizeof') or (name = 'assigned') then
+    result := count (1, 1)
+  else if name = 'length' then
+  begin
+    result := count (1, 1);
+    if (result = '') and not ((arg (0).tag in [UnknownTyp, ArrayTyp, VariantTyp]) or isStrLike (arg (0))) then
+      result := BadArg;
+  end
+  else if name = 'copy' then
+  begin
+    result := count (1, 3);
+    if result = '' then
+    begin
+      t := arg (0);
+      if not ((t.tag in [UnknownTyp, VariantTyp]) or isStrLike (t) or (t.tag = ArrayTyp) and t.dynamic) then
+        result := BadArg;
+      for i := 1 to n - 1 do
+        if (result = '') and not isInt (i) then result := BadArg;
+    end;
+  end
+  else if (name = 'inc') or (name = 'dec') then
+  begin
+    result := count (1, 2);
+    if (result = '') and not (arg (0).tag in ordinal + [PointerTyp]) then result := BadArg;
+    if (result = '') and (n = 2) and not isInt (1) then result := BadArg;
+  end
+  else if (name = 'include') or (name = 'exclude') then
+  begin
+    result := count (2, 2);
+    if result = '' then
+    begin
+      t := arg (0);
+      if t.tag = UnknownTyp then
+      else if t.tag <> SetTyp then result := BadArg
+      else if (t.elem <> nil) and not compatibleOrd (arg (1), t.elem) then result := BadArg;
+    end;
+  end
+  else if (name = 'new') or (name = 'dispose') then
+  begin
+    // new (p), dispose (p); new (p, Init); p := new (PType)
+    result := count (1, 2);
+    if result = '' then
+    begin
+      t := arg (0);
+      if (t.tag = TypeTyp) and (t.elem <> nil) then t := t.elem.base;
+      if not ((t.tag = UnknownTyp) or (t.tag = PointerTyp) and not t.untyped) then result := BadArg;
+    end;
+  end
+  else if name = 'setlength' then
+  begin
+    result := count (2, 10);
+    if result = '' then
+    begin
+      t := arg (0);
+      if not ((t.tag in [UnknownTyp, StringTyp]) or (t.tag = ArrayTyp) and t.dynamic) then result := BadArg;
+      for i := 1 to n - 1 do
+        if (result = '') and not isInt (i) then result := BadArg;
+    end;
+  end
+  else if name = 'val' then
+  begin
+    result := count (3, 3);
+    if (result = '') and not ((arg (0).tag in [UnknownTyp, VariantTyp]) or isStrLike (arg (0))) then result := BadArg;
+    if (result = '') and not isIo (arg (1)) then result := BadArg;
+    if (result = '') and not isInt (2) then result := BadArg;
+  end
+  else if name = 'str' then
+  begin
+    if n < 2 then result := NotEnough
+    else if n > 2 then result := TooMany
+    else if not isIo (arg (0)) or not (arg (1).tag in [UnknownTyp, StringTyp, VariantTyp]) and not isCharArray (arg (1)) then
+      result := BadArg
+    else if not plain (1) then result := BadFormat;
+  end
+  else if (name = 'write') or (name = 'writeln') or (name = 'read') or (name = 'readln') then
+  begin
+    // the first argument may be a file (FileProc)
+    first := 0;
+    ft := nil;
+    if n > 0 then
+    begin
+      t := arg (0);
+      if t.tag in [FileTyp, TextTyp] then
+      begin
+        ft := t;
+        first := 1;
+      end;
+    end;
+    if (n = first) and ((name = 'write') or (name = 'read')) then result := NotEnough;
+    if (ft <> nil) and (ft.tag = FileTyp) then
+    begin
+      // typed file: values of its element type, no readln / writeln
+      if (name = 'readln') or (name = 'writeln') then result := BadArg
+      else if ft.elem = nil then result := 'cannot use read or write for untyped file'
+      else
+        for i := first to n - 1 do
+          if (result = '') and not compatible (ft.elem, arg (i)) then result := BadArg;
+      exit;
+    end;
+    for i := first to n - 1 do
+      if result = '' then
+      begin
+        if not isIo (arg (i)) then result := BadArg
+        else if (name = 'read') or (name = 'readln') then
+        begin
+          if not plain (i) then result := BadFormat;
+        end
+        else if (list.items [i].width <> nil) and not (exprType (list.items [i].width).base.tag in [UnknownTyp, IntegerTyp]) or
+                (list.items [i].digits <> nil) and not (exprType (list.items [i].digits).base.tag in [UnknownTyp, IntegerTyp]) then
+          result := BadArg;
+      end;
+  end;
 end;
 
 function TSemantics.typeOfNode (node: CmmBasic): TSemType;
