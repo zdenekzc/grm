@@ -19,7 +19,8 @@
                     records, classes and units (refs of TFieldExpr), with (scopes of records and
                     classes); assignments are checked as in AssignmentCompatible of exprevl
                     (ordinal types, strings and PChar, untyped pointers, sets, classes and
-                    their interfaces, class of, procedure types, variant) - mismatches
+                    their interfaces, class of, procedure types, variant) and the operands of
+                    operators as in BinaryEval and UnaryEval - mismatches
 
   Used units: <searchDir><name>.pas is parsed and the declarations of its interface (with its
   own used units) are visible in the module. Standard identifiers (unit System) as in std.pas of
@@ -138,6 +139,9 @@ type
     function indexType (e: TIndexExpr): TSemType;
     function fieldType (e: TFieldExpr): TSemType;
     procedure checkAssign (node: CmmBasic; l, r: TSemType; right: TExpr);
+    procedure addMismatch (node: CmmBasic; const msg: string);
+    function checkBinary (e: TExpr; fce: TExprKind; l, r: TSemType): boolean;
+    function checkUnary (e: TExpr; const op: string; t: TSemType): boolean;
     function top: TScope;
     procedure push (s: TScope);
     procedure pop;
@@ -1466,7 +1470,7 @@ end;
 function TSemantics.exprType (e: TExpr): TSemType;
 var
   sym: TSymbol;
-  t: TSemType;
+  t, lt, rt: TSemType;
   s: string;
 begin
   result := unknownType;
@@ -1498,10 +1502,21 @@ begin
   else if e is TNotExpr then
   begin
     t := exprType (TNotExpr (e).param).base;
-    if t.tag = IntegerTyp then result := intType else result := boolType;
+    if not checkUnary (e, 'not', t) then result := unknownType
+    else if t.tag = IntegerTyp then result := intType
+    else if t.tag = VariantTyp then result := variantType
+    else result := boolType;
   end
-  else if e is TPlusExpr then result := exprType (TPlusExpr (e).param)
-  else if e is TMinusExpr then result := exprType (TMinusExpr (e).param)
+  else if e is TPlusExpr then
+  begin
+    result := exprType (TPlusExpr (e).param);
+    if not checkUnary (e, '+', result) then result := unknownType;
+  end
+  else if e is TMinusExpr then
+  begin
+    result := exprType (TMinusExpr (e).param);
+    if not checkUnary (e, '-', result) then result := unknownType;
+  end
   else if e is TAdrExpr then
   begin
     result := newType (PointerTyp, '');
@@ -1524,11 +1539,23 @@ begin
   end
   else if e is TFieldExpr then result := fieldType (TFieldExpr (e))
   else if e is TTermExpr then
-    result := binaryType (e.fce, exprType (TTermExpr (e).left), exprType (TTermExpr (e).right))
+  begin
+    lt := exprType (TTermExpr (e).left);
+    rt := exprType (TTermExpr (e).right);
+    if checkBinary (e, e.fce, lt, rt) then result := binaryType (e.fce, lt, rt);
+  end
   else if e is TSimpleExpr then
-    result := binaryType (e.fce, exprType (TSimpleExpr (e).left), exprType (TSimpleExpr (e).right))
+  begin
+    lt := exprType (TSimpleExpr (e).left);
+    rt := exprType (TSimpleExpr (e).right);
+    if checkBinary (e, e.fce, lt, rt) then result := binaryType (e.fce, lt, rt);
+  end
   else if e is TCompleteExpr then
-    result := binaryType (e.fce, exprType (TCompleteExpr (e).left), exprType (TCompleteExpr (e).right));
+  begin
+    lt := exprType (TCompleteExpr (e).left);
+    rt := exprType (TCompleteExpr (e).right);
+    if checkBinary (e, e.fce, lt, rt) then result := binaryType (e.fce, lt, rt);
+  end;
   if result = nil then result := unknownType;
   exprTypes.AddOrSetValue (e, result);
 end;
@@ -1753,10 +1780,20 @@ begin
   end;
 end;
 
+procedure TSemantics.addMismatch (node: CmmBasic; const msg: string);
+var
+  n: integer;
+begin
+  n := Length (mismatches);
+  SetLength (mismatches, n + 1);
+  mismatches [n].node := node;
+  mismatches [n].name := msg;
+  mismatches [n].inWith := withDepth > 0;
+end;
+
 procedure TSemantics.checkAssign (node: CmmBasic; l, r: TSemType; right: TExpr);
 var
   sym: TSymbol;
-  n: integer;
 begin
   if loading > 0 then exit;
   if compatible (l, r) then exit;
@@ -1764,11 +1801,155 @@ begin
   sym := nil;
   if right <> nil then refs.TryGetValue (right, sym);
   if (l.base.tag = ProcTyp) and (sym <> nil) and (sym.kind in [ProcSym, FuncSym, MethodSym]) then exit;
-  n := Length (mismatches);
-  SetLength (mismatches, n + 1);
-  mismatches [n].node := node;
-  mismatches [n].name := 'cannot assign ' + r.describe + ' to ' + l.describe;
-  mismatches [n].inWith := withDepth > 0;
+  addMismatch (node, 'cannot assign ' + r.describe + ' to ' + l.describe);
+end;
+
+function opName (fce: TExprKind): string;
+begin
+  case fce of
+    MulExp: result := '*';     RDivExp: result := '/';    DivExp: result := 'div';
+    ModExp: result := 'mod';   ShlExp: result := 'shl';   ShrExp: result := 'shr';
+    AndExp: result := 'and';   AsExp: result := 'as';     AddExp: result := '+';
+    SubExp: result := '-';     OrExp: result := 'or';     XorExp: result := 'xor';
+    EqExp: result := '=';      NeExp: result := '<>';     LtExp: result := '<';
+    GtExp: result := '>';      LeExp: result := '<=';     GeExp: result := '>=';
+    InExp: result := 'in';     IsExp: result := 'is';
+  else
+    result := '?';
+  end;
+end;
+
+{ string operand (exprevl ResolveStr): string, char, array of char, PChar }
+function isStrLike (t: TSemType): boolean;
+begin
+  result := (t.tag in [StringTyp, CharTyp]) or isCharArray (t) or isPChar (t);
+end;
+
+function isLikePointer (t: TSemType): boolean;
+begin
+  result := t.tag in [PointerTyp, NilTyp, ClassTyp, InterfaceTyp, ClassOfTyp, ProcTyp];
+end;
+
+{ classes, interfaces: one derived from the other (exprevl CompatibleCls) }
+function compatibleCls (l, r: TSemType): boolean;
+begin
+  result := derivedFrom (l, r) or derivedFrom (r, l);
+end;
+
+{ operands of a binary operator (exprevl BinaryEval: AddEval, RelEval, InEval, IsEval ...) }
+function TSemantics.checkBinary (e: TExpr; fce: TExprKind; l, r: TSemType): boolean;
+const
+  arit = [IntegerTyp, RealTyp];
+  vars = [BooleanTyp, IntegerTyp, RealTyp, CharTyp, StringTyp, EnumTyp, VariantTyp];
+var
+  ok, eq: boolean;
+  c: TSemType;
+begin
+  result := true;
+  if loading > 0 then exit;
+  l := l.base;
+  r := r.base;
+  if (l.tag = UnknownTyp) or (r.tag = UnknownTyp) then exit;
+  ok := true;
+  eq := fce in [EqExp, NeExp];
+  if (l.tag = VariantTyp) or (r.tag = VariantTyp) then
+  begin
+    ok := ((l.tag in vars) or isStrLike (l)) and ((r.tag in vars) or isStrLike (r)) and
+          not (fce in [InExp, IsExp, AsExp]);
+  end
+  else
+    case fce of
+      AddExp:
+        if (l.tag = PointerTyp) and (r.tag = IntegerTyp) or (l.tag = IntegerTyp) and (r.tag = PointerTyp) then
+          ok := true                                     // pointer arithmetic
+        else if (l.tag in arit) or (r.tag in arit) then
+          ok := (l.tag in arit) and (r.tag in arit)
+        else if l.tag = SetTyp then
+          ok := (r.tag = SetTyp) and ((l.elem = nil) or (r.elem = nil) or compatibleOrd (l.elem, r.elem))
+        else
+          ok := isStrLike (l) and isStrLike (r) and not ((l.tag = PointerTyp) and (r.tag = PointerTyp));
+      SubExp:
+        case l.tag of
+          IntegerTyp, RealTyp: ok := r.tag in arit;
+          PointerTyp:          ok := r.tag in [IntegerTyp, PointerTyp];
+          SetTyp:              ok := (r.tag = SetTyp) and ((l.elem = nil) or (r.elem = nil) or compatibleOrd (l.elem, r.elem));
+        else
+          ok := false;
+        end;
+      MulExp:
+        case l.tag of
+          IntegerTyp, RealTyp: ok := r.tag in arit;
+          SetTyp:              ok := (r.tag = SetTyp) and ((l.elem = nil) or (r.elem = nil) or compatibleOrd (l.elem, r.elem));
+        else
+          ok := false;
+        end;
+      RDivExp:
+        ok := (l.tag in arit) and (r.tag in arit);
+      DivExp, ModExp, ShlExp, ShrExp:
+        ok := (l.tag = IntegerTyp) and (r.tag = IntegerTyp);
+      AndExp, OrExp, XorExp:
+        ok := (l.tag in [BooleanTyp, IntegerTyp]) and (r.tag = l.tag);
+      EqExp, NeExp, LtExp, GtExp, LeExp, GeExp:
+        if eq and (isLikePointer (l) and (r.tag = NilTyp) or (l.tag = NilTyp) and isLikePointer (r)) then
+          ok := true
+        else if eq and ((l.tag = PointerTyp) and l.untyped and isLikePointer (r) or
+                        (r.tag = PointerTyp) and r.untyped and isLikePointer (l)) then
+          ok := true
+        else if (l.tag = PointerTyp) and (r.tag = PointerTyp) then
+          ok := isPChar (l) and isPChar (r) or eq and compatiblePtr (l, r)
+        else if isStrLike (l) and isStrLike (r) then
+          ok := true
+        else
+          case l.tag of
+            BooleanTyp, EnumTyp, CharTyp: ok := compatibleOrd (l, r);
+            IntegerTyp, RealTyp:          ok := r.tag in arit;
+            RecordTyp:                    ok := false;   // records cannot be compared
+            ClassTyp, InterfaceTyp:       ok := eq and (r.tag in [ClassTyp, InterfaceTyp]) and compatibleCls (l, r);
+            SetTyp:                       ok := (fce in [EqExp, NeExp, LeExp, GeExp]) and (r.tag = SetTyp) and
+                                                ((l.elem = nil) or (r.elem = nil) or compatibleOrd (l.elem, r.elem));
+            ClassOfTyp:                   ok := eq and (r.tag in [ClassOfTyp, TypeTyp]);
+            ProcTyp:                      ok := eq and (r.tag in [ProcTyp, PointerTyp]);
+          else
+            ok := false;
+          end;
+      InExp:
+        ok := (r.tag = SetTyp) and ((r.elem = nil) or compatibleOrd (l, r.elem));
+      IsExp:
+        begin
+          c := nil;
+          if (r.tag in [TypeTyp, ClassOfTyp]) and (r.elem <> nil) then c := r.elem.base;
+          ok := (l.tag in [ClassTyp, InterfaceTyp]) and (c <> nil) and
+                ((c.tag = UnknownTyp) or (c.tag in [ClassTyp, InterfaceTyp]) and
+                 ((c.tag = InterfaceTyp) or (l.tag = InterfaceTyp) or compatibleCls (l, c)));
+        end;
+      AsExp:
+        begin
+          c := nil;
+          if (r.tag = TypeTyp) and (r.elem <> nil) then c := r.elem.base;
+          ok := (l.tag in [ClassTyp, InterfaceTyp]) and (c <> nil) and
+                ((c.tag = UnknownTyp) or (c.tag = InterfaceTyp) or
+                 (c.tag = ClassTyp) and ((l.tag = InterfaceTyp) or compatibleCls (l, c)));
+        end;
+    end;
+  if not ok then
+    addMismatch (e, 'invalid operands: ' + l.describe + ' ' + opName (fce) + ' ' + r.describe);
+  result := ok;
+end;
+
+{ operand of not, unary + and - (exprevl NotEval, SignEval) }
+function TSemantics.checkUnary (e: TExpr; const op: string; t: TSemType): boolean;
+var
+  ok: boolean;
+begin
+  result := true;
+  if loading > 0 then exit;
+  t := t.base;
+  if t.tag = UnknownTyp then exit;
+  if op = 'not' then ok := t.tag in [BooleanTyp, IntegerTyp, VariantTyp]
+  else ok := t.tag in [IntegerTyp, RealTyp, VariantTyp];
+  if not ok then
+    addMismatch (e, 'invalid operand: ' + op + ' ' + t.describe);
+  result := ok;
 end;
 
 function TSemantics.typeOfNode (node: CmmBasic): TSemType;
