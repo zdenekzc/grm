@@ -1,0 +1,13 @@
+  type: no overloaded version of show can be called with these arguments (line 113)
+  type: cannot assign real to integer (line 114)
+  type: incompatible parameter 2: b: integer <- real (swap) (line 115)
+  type: not enough actual parameters (swap) (line 116)
+  type: too many actual parameters (opt) (line 117)
+  type: incompatible parameter 1: s: tshape <- tother (draw) (line 118)
+  type: no overloaded version of move can be called with these arguments (line 119)
+  type: incompatible parameter 1: x: integer <- char (line 120)
+  type: not enough actual parameters (opt) (line 121)
+  type: typecast requires one parameter (line 122)
+  type: procedure, function or typecast expected: i (line 123)
+  type: unexpected ":" in parameter 1 (opt) (line 124)
+SEM tests/calls.pas: 59 declarations, 93 names, 0 not found, 0 in with, 118 expressions, 10 of unknown type, 12 type mismatches

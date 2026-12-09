@@ -21,6 +21,10 @@
                     (ordinal types, strings and PChar, untyped pointers, sets, classes and
                     their interfaces, class of, procedure types, variant) and the operands of
                     operators as in BinaryEval and UnaryEval - mismatches
+     calls          overloaded procedures and methods (chain of symbols of the same name),
+                    the first version the arguments fit, arguments for value, const, var and
+                    untyped parameters, default values, procedure variables, type casts
+                    (SubroutineCall, InvokeCall, CompatiblePar of exprevl)
 
   Used units: <searchDir><name>.pas is parsed and the declarations of its interface (with its
   own used units) are visible in the module. Standard identifiers (unit System) as in std.pas of
@@ -42,6 +46,7 @@ type
 
   TScope = class;
   TSymbol = class;
+  TSymbolKindSet = set of TSymbolKind;
 
   TTypeTag = (UnknownTyp, VoidTyp, BooleanTyp, CharTyp, IntegerTyp, RealTyp, StringTyp, EnumTyp,
               SubrangeTyp, SetTyp, ArrayTyp, RecordTyp, ClassTyp, ClassOfTyp, InterfaceTyp,
@@ -81,6 +86,7 @@ type
     impl: TProcDecl;      // procedure / method with a separate implementation
     stype: TSemType;      // semantic type (typeOfSym)
     link: TSymbol;        // self: symbol of the class
+    overload: TSymbol;    // next overloaded procedure / method of the same name and scope
     function kindName: string;
     function describe: string;
   end;
@@ -175,6 +181,7 @@ type
     function lookup (const aName: string): TSymbol;
     procedure resolveName (node: CmmBasic; const aName: string);
     procedure resolveNode (node: CmmBasic);
+    procedure checkBareCall (st: TCallStat);
     procedure analyze (m: TModule);
     function symbolOf (node: CmmBasic): TSymbol;   // declaration or reference
     function typeOf (t: TType): TSemType;
@@ -183,6 +190,9 @@ type
     function exprType (e: TExpr): TSemType;
     function compatible (l, r: TSemType): boolean;
     function compatibleProc (l, r: TSemType): boolean;
+    function argCompatible (item: TParamItem; e: TExpr): boolean;
+    function testArgs (params: TParamSect; list: TArgSect; var msg: string): boolean;
+    function checkCall (node: CmmBasic; func: TExpr; list: TArgSect; f: TSemType; sym: TSymbol): TSemType;
     function typeOfNode (node: CmmBasic): TSemType;   // expression or type node, nil
   end;
 
@@ -732,6 +742,59 @@ begin
   end;
 end;
 
+{ text of a parameter type for comparing declarations: type name, string, file }
+function typeText (t: TType): string;
+var
+  i: integer;
+begin
+  result := '';
+  if t = nil then exit;
+  if (t is TAliasType) and (TAliasType (t).alias_name <> nil) then
+  begin
+    result := LowerCase (TAliasType (t).alias_name.id);
+    for i := 0 to High (TAliasType (t).alias_name.items) do
+      result := result + '.' + LowerCase (TAliasType (t).alias_name.items [i].id);
+  end
+  else if t is TStringType then result := 'string'
+  else if t is TFileType then result := 'file'
+  else result := t.ClassName;
+end;
+
+{ signature of parameters: modes and types }
+function paramSig (p: TParamSect): string;
+var
+  i, k: integer;
+begin
+  result := '';
+  if p = nil then exit;
+  for i := 0 to High (p.items) do
+    for k := 0 to High (p.items [i].items) do
+      result := result + IntToStr (ord (p.items [i].mode)) + ':' + typeText (p.items [i].typ) + ';';
+end;
+
+{ declaration (without an implementation) for the implementation proc: among overloads by
+  the parameters; an implementation without parameters belongs to a single declaration }
+function matchDecl (first: TSymbol; proc: TProcDecl; kinds: TSymbolKindSet): TSymbol;
+var
+  c: TSymbol;
+  sig: string;
+begin
+  result := nil;
+  sig := paramSig (proc.param_list);
+  c := first;
+  while c <> nil do
+  begin
+    if (c.kind in kinds) and (c.decl is TProcDecl) and (c.decl <> proc) and (c.impl = nil) and
+       (TProcDecl (c.decl).body = nil) then
+      if (first.overload = nil) or (sig = '') or (paramSig (TProcDecl (c.decl).param_list) = sig) then
+      begin
+        result := c;
+        exit;
+      end;
+    c := c.overload;
+  end;
+end;
+
 { procedure, function or method; inClass - declaration inside a class }
 procedure TSemantics.declProc (proc: TProcDecl; inClass: boolean);
 var
@@ -751,10 +814,10 @@ begin
   sym := nil;
   if (proc.proc_name <> nil) and (Length (proc.proc_name.items) > 0) then
   begin
-    // method implementation TFoo.Bar: declared in the class
+    // method implementation TFoo.Bar: declared in the class (overloads: by the parameters)
     cls := lookup (proc.proc_name.id);
     if (cls <> nil) and (cls.scope <> nil) then
-      sym := cls.scope.findOwn (name);
+      sym := matchDecl (cls.scope.findOwn (name), proc, [MethodSym]);
     if sym = nil then
       sym := declare (proc, proc.proc_name.id + '.' + name, MethodSym, proc.answer)
     else
@@ -767,15 +830,23 @@ begin
   begin
     // forward or interface declaration followed by the implementation: one symbol
     old := top.findOwn (name);
-    if (old <> nil) and (old.kind in [ProcSym, FuncSym]) and (old.decl is TProcDecl) and
-       (old.impl = nil) and (TProcDecl (old.decl).body = nil) then
+    sym := nil;
+    if not inClass then sym := matchDecl (old, proc, [ProcSym, FuncSym]);
+    if sym <> nil then
     begin
-      sym := old;
       sym.impl := proc;
       defs.AddOrSetValue (proc, sym);
     end
     else
+    begin
       sym := declare (proc, name, kind, proc.answer);
+      // overloaded procedure or method: chain of the symbols of the same name
+      if (old <> nil) and (old.kind in [ProcSym, FuncSym, MethodSym]) and (old <> sym) then
+      begin
+        while old.overload <> nil do old := old.overload;
+        old.overload := sym;
+      end;
+    end;
   end;
 
   // own scope: parameters (from the declaration, if the implementation omits them), result,
@@ -925,8 +996,24 @@ begin
       exprType (TExpr (node))
     else if node is TAssignStat then
       checkAssign (node, exprType (TAssignStat (node).left_expr), exprType (TAssignStat (node).right_expr),
-                   TAssignStat (node).right_expr);
+                   TAssignStat (node).right_expr)
+    else if node is TCallStat then
+      checkBareCall (TCallStat (node));
   end;
+end;
+
+{ call statement without parentheses: "Foo;", "obj.Bar;" - procedure without arguments }
+procedure TSemantics.checkBareCall (st: TCallStat);
+var
+  sym: TSymbol;
+  e: TExpr;
+begin
+  e := st.call_expr;
+  if not ((e is TIdentExpr) or (e is TFieldExpr)) then exit;
+  sym := nil;
+  refs.TryGetValue (e, sym);
+  if (sym <> nil) and (sym.kind in [ProcSym, FuncSym, MethodSym]) and (sym.decl is TProcDecl) then
+    checkCall (st, e, nil, exprType (e), sym);
 end;
 
 { unit from uses: <searchDir><name>.pas, declarations of its interface (with its own used
@@ -1350,11 +1437,15 @@ function TSemantics.callType (call: TCallExpr): TSemType;
 var
   sym: TSymbol;
   f: TSemType;
+  n: integer;
+  msg: string;
 begin
   result := unknownType;
   f := exprType (call.func);
   sym := nil;
   refs.TryGetValue (call.func, sym);
+  n := 0;
+  if call.list <> nil then n := Length (call.list.items);
   if sym <> nil then
   begin
     if sym.kind = StdFuncSym then
@@ -1362,9 +1453,23 @@ begin
     else if sym.kind = StdProcSym then
       result := voidType
     else if sym.kind in [TypeSym, StdTypeSym] then
-      result := typeOfSym (sym)    // type cast T (x)
+    begin
+      result := typeOfSym (sym);    // type cast T (x)
+      if (n <> 1) and (loading = 0) then addMismatch (call, 'typecast requires one parameter');
+    end
+    else if (sym.kind in [ProcSym, FuncSym, MethodSym]) and (sym.decl is TProcDecl) then
+      result := checkCall (call, call.func, call.list, f, sym)
     else if f.tag = ProcTyp then
-      result := f.answer           // procedure variable
+    begin
+      result := f.answer;           // procedure variable
+      if (f.params <> nil) and (loading = 0) and not testArgs (f.params, call.list, msg) then
+        addMismatch (call, msg);
+    end
+    else if (sym.kind in [VarSym, ParamSym, FieldSym, ConstSym, EnumConstSym]) and
+            not (f.base.tag in [UnknownTyp, VariantTyp, PointerTyp]) then
+    begin
+      if loading = 0 then addMismatch (call, 'procedure, function or typecast expected: ' + sym.name);
+    end
     else
       result := f;                 // function: its result
   end
@@ -1950,6 +2055,128 @@ begin
   if not ok then
     addMismatch (e, 'invalid operand: ' + op + ' ' + t.describe);
   result := ok;
+end;
+
+{ argument e for the parameter item (exprevl CompatiblePar) }
+function TSemantics.argCompatible (item: TParamItem; e: TExpr): boolean;
+var
+  l, r: TSemType;
+  sym: TSymbol;
+begin
+  r := exprType (e);
+  result := true;
+  if item.typ = nil then
+  begin
+    // untyped var / const parameter
+    result := not (r.base.tag in [VoidTyp, TypeTyp]);
+    exit;
+  end;
+  l := typeOf (item.typ);
+  // procedure parameter <- procedure name
+  sym := nil;
+  refs.TryGetValue (e, sym);
+  if (l.base.tag = ProcTyp) and (sym <> nil) and (sym.kind in [ProcSym, FuncSym, MethodSym]) then exit;
+  if item.mode in [ValueParam, ConstParam] then
+    result := compatible (l, r)
+  else
+  begin
+    // var, out: the same type, a derived class, any pointer for Pointer
+    l := l.base;
+    r := r.base;
+    if (l.tag = UnknownTyp) or (r.tag = UnknownTyp) or (l = r) then exit;
+    if l.tag in [ClassTyp, InterfaceTyp] then
+      result := (r.tag in [ClassTyp, InterfaceTyp]) and derivedFrom (r, l)
+    else if (l.tag = PointerTyp) and l.untyped then
+      result := r.tag = PointerTyp
+    else
+      result := not (r.tag in [VoidTyp, TypeTyp, NilTyp]) and sameType (l, r);
+  end;
+end;
+
+{ arguments for the parameters (exprevl CompatibleParams); msg - the first problem }
+function TSemantics.testArgs (params: TParamSect; list: TArgSect; var msg: string): boolean;
+var
+  i, k, n, a: integer;
+  item: TParamItem;
+  arg: TArgItem;
+begin
+  result := true;
+  msg := '';
+  n := 0;
+  if list <> nil then n := Length (list.items);
+  a := 0;
+  if params <> nil then
+    for i := 0 to High (params.items) do
+    begin
+      item := params.items [i];
+      for k := 0 to High (item.items) do
+      begin
+        if a >= n then
+        begin
+          if item.ini = nil then
+          begin
+            msg := 'not enough actual parameters';
+            result := false;
+          end;
+          exit;
+        end;
+        arg := list.items [a];
+        if (arg.width <> nil) or (arg.digits <> nil) then
+        begin
+          msg := 'unexpected ":" in parameter ' + IntToStr (a + 1);
+          result := false;
+          exit;
+        end;
+        if not argCompatible (item, arg.value) then
+        begin
+          msg := 'incompatible parameter ' + IntToStr (a + 1) + ': ' + item.items [k].name + ': ' +
+                 typeOf (item.typ).describe + ' <- ' + exprType (arg.value).describe;
+          result := false;
+          exit;
+        end;
+        Inc (a);
+      end;
+    end;
+  if a < n then
+  begin
+    msg := 'too many actual parameters';
+    result := false;
+  end;
+end;
+
+{ call of a procedure, function or method sym (and its overloads): the first one the arguments
+  fit (exprevl SubroutineCall, InvokeCall); func gets the chosen symbol; f - type of func }
+function TSemantics.checkCall (node: CmmBasic; func: TExpr; list: TArgSect; f: TSemType; sym: TSymbol): TSemType;
+var
+  c: TSymbol;
+  count: integer;
+  msg, firstMsg: string;
+begin
+  result := unknownType;
+  count := 0;
+  firstMsg := '';
+  c := sym;
+  while c <> nil do
+  begin
+    if c.decl is TProcDecl then
+    begin
+      Inc (count);
+      if testArgs (TProcDecl (c.decl).param_list, list, msg) then
+      begin
+        if c <> sym then refs.AddOrSetValue (func, c);
+        if TProcDecl (c.decl).style = ConstructorStyle then result := f   // the class it is called for
+        else result := typeOfSym (c);
+        exit;
+      end;
+      if count = 1 then firstMsg := msg;
+    end;
+    c := c.overload;
+  end;
+  if loading > 0 then exit;
+  if count > 1 then
+    addMismatch (node, 'no overloaded version of ' + sym.name + ' can be called with these arguments')
+  else if count = 1 then
+    addMismatch (node, firstMsg + ' (' + sym.name + ')');
 end;
 
 function TSemantics.typeOfNode (node: CmmBasic): TSemType;
