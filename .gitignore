@@ -84,3 +84,10 @@ lang/cpp/gtk-view/cmm_parser.h
 lang/cpp/gtk-view/cmm_parser.cpp
 lang/cpp/gtk-view/cmm_product.h
 lang/cpp/gtk-view/cmm_product.cpp
+
+# qt1-view: generated parser/product + moc (translate-cmm.sh, make clean)
+lang/cpp/qt1-view/cmm_parser.h
+lang/cpp/qt1-view/cmm_parser.cpp
+lang/cpp/qt1-view/cmm_product.h
+lang/cpp/qt1-view/cmm_product.cpp
+lang/cpp/qt1-view/view.moc
