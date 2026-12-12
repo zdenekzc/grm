@@ -3,15 +3,17 @@
 #   make             vygeneruje cmm_parser/cmm_product (translate-cmm.sh)
 #                    a prelozi binarku do lang/_build/cpp-gtk-view
 #   make GTK=2       varianta pro GTK2 (gtk+-2.0, GtkSourceView 2)
+#   make GTK=1       varianta pro GTK1 (gtk+ 1.2, bez GtkSourceView)
 #   make run         spusti GUI
 #   make clean       smaze binarku, vygenerovane soubory a objekty
 #
-# Puvodni ukazka umela GTK 1/2/3/4; tato vetev stavi GTK2 nebo GTK3.
+# Puvodni ukazka umela GTK 1/2/3/4; tato vetev stavi GTK1, GTK2 nebo GTK3.
 # GTK4 by potreboval jinou praci se souborovym dialogem (GtkFileDialog
 # misto gtk_dialog_run) a menu - viz README.
 #
-# Potrebuje: gtk3-devel (nebo gtk2-devel), gobject-introspection-devel,
-#            g++ a volitelne gtksourceview3-devel (2 pro GTK2).
+# Potrebuje: gtk3-devel (nebo gtk2-devel/gtk+-devel),
+#            gobject-introspection-devel, g++ a volitelne
+#            gtksourceview3-devel (2 pro GTK2).
 #
 # Runtime (TextInput/EnvInput/TextOutput) se nelinkuje odtud, bere se
 # z lang/cpp/utils; parser_lexer.h tam definuje TreeIfc/PropertyIfc
@@ -19,7 +21,10 @@
 
 GTK ?= 3
 
-ifeq ($(GTK),2)
+ifeq ($(GTK),1)
+   GTK_PKG = gtk+
+   SV_PKG =            # GtkSourceView pro GTK1 neexistuje
+else ifeq ($(GTK),2)
    GTK_PKG = gtk+-2.0
    SV_PKG = gtksourceview-2.0
 else
@@ -34,7 +39,11 @@ LDLIBS = $(shell pkg-config $(GTK_PKG) --libs) \
          $(shell pkg-config gobject-introspection-1.0 --libs)
 
 # GtkSourceView v editoru (zvyrazneni syntaxe "c"); make SOURCE_VIEW=0 vypne
-SOURCE_VIEW ?= $(shell pkg-config --exists $(SV_PKG) && echo 1 || echo 0)
+ifeq ($(strip $(SV_PKG)),)
+   SOURCE_VIEW ?= 0
+else
+   SOURCE_VIEW ?= $(shell pkg-config --exists $(SV_PKG) && echo 1 || echo 0)
+endif
 ifeq ($(SOURCE_VIEW),1)
    CXXFLAGS += -DSOURCE_VIEW $(shell pkg-config $(SV_PKG) --cflags)
    LDLIBS += $(shell pkg-config $(SV_PKG) --libs)

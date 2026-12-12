@@ -27,6 +27,23 @@
    #define GTK4
 #endif
 
+// GTK1 nema G_CALLBACK (glib 1.2); connect () ho pouziva pro GTK2/3
+#ifndef G_CALLBACK
+   #define G_CALLBACK(f) ((GtkSignalFunc) (f))
+#endif
+
+/* prepnuti stranky notebooku: GTK1 ma gtk_notebook_set_page */
+static void show_page (GtkWidget * notebook, GtkWidget * page)
+{
+   #ifdef GTK2
+      gtk_notebook_set_current_page (GTK_NOTEBOOK (notebook),
+         gtk_notebook_page_num (GTK_NOTEBOOK (notebook), page));
+   #else
+      gtk_notebook_set_page (GTK_NOTEBOOK (notebook),
+         gtk_notebook_page_num (GTK_NOTEBOOK (notebook), page));
+   #endif
+}
+
 inline char * conv_empty (string s)
 {
    if (s == "")
@@ -295,8 +312,8 @@ Window::Window () :
    item->setTooltip ("GtkButton");
    #ifdef GTK2
       item->setIcon ("/usr/share/glade/pixmaps/hicolor/22x22/actions/widget-gtk-button.png");
-   #else
-      item->setIcon ("/abc//icons/glade1/button.xpm");
+   #elif defined (GTK1_ICONS)
+      item->setIcon ("/abc/icons/glade1/button.xpm");
    #endif
    page->addItem (item);
 
@@ -305,8 +322,8 @@ Window::Window () :
    item->setTooltip ("GtkEntry");
    #ifdef GTK2
       item->setIcon ("/usr/share/glade/pixmaps/hicolor/22x22/actions/widget-gtk-entry.png");
-   #else
-      item->setIcon ("/abc//icons/glade1/entry.xpm");
+   #elif defined (GTK1_ICONS)
+      item->setIcon ("/abc/icons/glade1/entry.xpm");
    #endif
    page->addItem (item);
 
@@ -315,8 +332,8 @@ Window::Window () :
    item->setTooltip ("GtkTreeView");
    #ifdef GTK2
       item->setIcon ("/usr/share/glade/pixmaps/hicolor/22x22/actions/widget-gtk-treeview.png");
-   #else
-      item->setIcon ("/abc//icons/glade1/ctree.xpm");
+   #elif defined (GTK1_ICONS)
+      item->setIcon ("/abc/icons/glade1/ctree.xpm");
    #endif
    page->addItem (item);
 
@@ -362,7 +379,12 @@ Window::Window () :
    #endif
 
    tree = new TreeView;
-   connect (tree->handle, "row-activated", G_CALLBACK (cb_tree_activated), this);
+   #ifdef GTK2
+      connect (tree->handle, "row-activated", G_CALLBACK (cb_tree_activated), this);
+   #else
+      gtk_signal_connect (GTK_OBJECT (tree->handle), "tree_select_row",
+                          GTK_SIGNAL_FUNC (cb_tree_activated), this);
+   #endif
 
    #ifdef GTK4
       GtkWidget * scroll2 = gtk_scrolled_window_new ();
@@ -405,15 +427,27 @@ Window::Window () :
       source_page = gtk_scrolled_window_new (NULL, NULL);
       gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (source_page), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
       gtk_container_add (GTK_CONTAINER (source_page), edit->handle);
+      #ifndef GTK2
+         // GTK1: GtkText scroluje pres adjustmenty scrolled window
+         gtk_text_set_adjustments (GTK_TEXT (edit->handle),
+            gtk_scrolled_window_get_hadjustment (GTK_SCROLLED_WINDOW (source_page)),
+            gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (source_page)));
+      #endif
    #endif
    gtk_notebook_append_page (GTK_NOTEBOOK (notebook), source_page,
                              gtk_label_new ("Source"));
 
    /* Parser output */
 
-   output_view = gtk_text_view_new ();
-   gtk_text_view_set_editable (GTK_TEXT_VIEW (output_view), false);
-   gtk_text_view_set_wrap_mode (GTK_TEXT_VIEW (output_view), GTK_WRAP_NONE);
+   #ifdef GTK2
+      output_view = gtk_text_view_new ();
+      gtk_text_view_set_editable (GTK_TEXT_VIEW (output_view), false);
+      gtk_text_view_set_wrap_mode (GTK_TEXT_VIEW (output_view), GTK_WRAP_NONE);
+   #else
+      // GTK1: obycejny GtkText (GtkTextView neexistuje)
+      output_view = gtk_text_new (NULL, NULL);
+      gtk_text_set_editable (GTK_TEXT (output_view), false);
+   #endif
 
    #ifdef GTK4
       output_page = gtk_scrolled_window_new ();
@@ -422,6 +456,11 @@ Window::Window () :
       output_page = gtk_scrolled_window_new (NULL, NULL);
       gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (output_page), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
       gtk_container_add (GTK_CONTAINER (output_page), output_view);
+      #ifndef GTK2
+         gtk_text_set_adjustments (GTK_TEXT (output_view),
+            gtk_scrolled_window_get_hadjustment (GTK_SCROLLED_WINDOW (output_page)),
+            gtk_scrolled_window_get_vadjustment (GTK_SCROLLED_WINDOW (output_page)));
+      #endif
    #endif
    gtk_notebook_append_page (GTK_NOTEBOOK (notebook), output_page,
                              gtk_label_new ("Parser output"));
@@ -491,8 +530,7 @@ void Window::openFile (const std::string & path)
    source_path = path;
    gtk_notebook_set_tab_label_text (GTK_NOTEBOOK (notebook), source_page,
                                     base_name (path).c_str ());
-   gtk_notebook_set_current_page (GTK_NOTEBOOK (notebook),
-      gtk_notebook_page_num (GTK_NOTEBOOK (notebook), source_page));
+   show_page (notebook, source_page);
    showStatus ("opened " + path);
 }
 
@@ -559,10 +597,15 @@ void Window::parseSource ()
       }
    }
 
-   GtkTextBuffer * buf = gtk_text_view_get_buffer (GTK_TEXT_VIEW (output_view));
-   gtk_text_buffer_set_text (buf, output_text.c_str (), -1);
-   gtk_notebook_set_current_page (GTK_NOTEBOOK (notebook),
-      gtk_notebook_page_num (GTK_NOTEBOOK (notebook), output_page));
+   #ifdef GTK2
+      GtkTextBuffer * buf = gtk_text_view_get_buffer (GTK_TEXT_VIEW (output_view));
+      gtk_text_buffer_set_text (buf, output_text.c_str (), -1);
+   #else
+      gtk_editable_delete_text (GTK_EDITABLE (output_view), 0, -1);
+      gtk_text_insert (GTK_TEXT (output_view), NULL, NULL, NULL,
+                       output_text.c_str (), -1);
+   #endif
+   show_page (notebook, output_page);
 
    if (! parse_error.empty ())
       showStatus (parse_error);
@@ -590,29 +633,80 @@ void Window::jumpToNode (CmmBasic * node)
 {
    if (node == nullptr || node->src_line <= 0)
       return;
-   GtkTextBuffer * buf = gtk_text_view_get_buffer (GTK_TEXT_VIEW (edit->handle));
-   GtkTextIter start;
-   GtkTextIter end;
-   gtk_text_buffer_get_iter_at_line (buf, & start, node->src_line - 1);
-   end = start;
-   if (! gtk_text_iter_ends_line (& end))
-      gtk_text_iter_forward_to_line_end (& end);
-   gtk_text_buffer_select_range (buf, & start, & end);
-   gtk_notebook_set_current_page (GTK_NOTEBOOK (notebook),
-      gtk_notebook_page_num (GTK_NOTEBOOK (notebook), source_page));
-   gtk_widget_grab_focus (edit->handle);
-   GtkTextMark * mark = gtk_text_buffer_create_mark (buf, NULL, & start, TRUE);
-   gtk_text_view_scroll_mark_onscreen (GTK_TEXT_VIEW (edit->handle), mark);
+   #ifdef GTK2
+      GtkTextBuffer * buf = gtk_text_view_get_buffer (GTK_TEXT_VIEW (edit->handle));
+      GtkTextIter start;
+      GtkTextIter end;
+      gtk_text_buffer_get_iter_at_line (buf, & start, node->src_line - 1);
+      end = start;
+      if (! gtk_text_iter_ends_line (& end))
+         gtk_text_iter_forward_to_line_end (& end);
+      gtk_text_buffer_select_range (buf, & start, & end);
+      show_page (notebook, source_page);
+      gtk_widget_grab_focus (edit->handle);
+      GtkTextMark * mark = gtk_text_buffer_create_mark (buf, NULL, & start, TRUE);
+      gtk_text_view_scroll_mark_onscreen (GTK_TEXT_VIEW (edit->handle), mark);
+   #else
+      // GTK1: GtkText je GtkEditable - pozice v textu, ne iteratory
+      std::string text = edit->getText ();
+      int pos = 0;
+      for (int i = 1 ; i < node->src_line && pos < (int) text.size () ; i++) {
+         size_t p = text.find ('\n', pos);
+         if (p == std::string::npos) {
+            pos = (int) text.size ();
+            break;
+         }
+         pos = (int) p + 1;
+      }
+      int end = pos;
+      while (end < (int) text.size () && text [end] != '\n')
+         end ++;
+      gtk_editable_set_position (GTK_EDITABLE (edit->handle), pos);
+      gtk_editable_select_region (GTK_EDITABLE (edit->handle), pos, end);
+      show_page (notebook, source_page);
+      gtk_widget_grab_focus (edit->handle);
+      // svisly posun na radek (GtkAdjustment nema iteratory)
+      GtkAdjustment * vadj = gtk_scrolled_window_get_vadjustment
+         (GTK_SCROLLED_WINDOW (source_page));
+      int lines = 1;
+      for (size_t i = 0 ; i < text.size () ; i++)
+         if (text [i] == '\n')
+            lines ++;
+      double range = vadj->upper - vadj->page_size;
+      if (range > 0)
+         gtk_adjustment_set_value (vadj, range * (node->src_line - 1) / lines);
+   #endif
 }
 
 /* ---------------------------------------------------------------------- */
 /* callbacks                                                              */
+
+#ifndef GTK2
+/* GTK1: GtkFileSelection, signaly ok_button/cancel_button */
+static void fs_ok (GtkWidget * widget, gpointer data)
+{
+   (void) widget;
+   GtkWidget * fs = (GtkWidget *) data;
+   Window * win = (Window *) gtk_object_get_data (GTK_OBJECT (fs), "window");
+   char * name = gtk_file_selection_get_filename (GTK_FILE_SELECTION (fs));
+   if (win != nullptr && name != nullptr)
+      win->openFile (name);
+   gtk_widget_destroy (fs);
+}
+
+static void fs_cancel (GtkWidget * widget, gpointer data)
+{
+   (void) widget;
+   gtk_widget_destroy ((GtkWidget *) data);
+}
+#endif
 
 void Window::cb_open (GtkWidget * widget, gpointer data)
 {
    (void) widget;
    Window * win = (Window *) data;
 
+#ifdef GTK2
    GtkWidget * dialog = gtk_file_chooser_dialog_new ("Open a .cc file",
       GTK_WINDOW (win->handle), GTK_FILE_CHOOSER_ACTION_OPEN,
       "_Cancel", GTK_RESPONSE_CANCEL,
@@ -633,6 +727,16 @@ void Window::cb_open (GtkWidget * widget, gpointer data)
       }
    }
    gtk_widget_destroy (dialog);
+#else
+   GtkWidget * fs = gtk_file_selection_new ("Open a .cc file");
+   gtk_object_set_data (GTK_OBJECT (fs), "window", win);
+   gtk_signal_connect (GTK_OBJECT (GTK_FILE_SELECTION (fs)->ok_button),
+                       "clicked", GTK_SIGNAL_FUNC (fs_ok), fs);
+   gtk_signal_connect (GTK_OBJECT (GTK_FILE_SELECTION (fs)->cancel_button),
+                       "clicked", GTK_SIGNAL_FUNC (fs_cancel), fs);
+   gtk_window_set_modal (GTK_WINDOW (fs), TRUE);
+   gtk_widget_show (fs);
+#endif
 }
 
 void Window::cb_parse (GtkWidget * widget, gpointer data)
@@ -648,6 +752,7 @@ void Window::cb_quit (GtkWidget * widget, gpointer data)
    gtk_main_quit ();
 }
 
+#ifdef GTK2
 void Window::cb_tree_activated (GtkTreeView * view, GtkTreePath * path,
                                 GtkTreeViewColumn * column, gpointer data)
 {
@@ -665,6 +770,21 @@ void Window::cb_tree_activated (GtkTreeView * view, GtkTreePath * path,
    win->fillProperties (basic);
    win->jumpToNode (basic);
 }
+#else
+void Window::cb_tree_activated (GtkCTree * ctree, GtkCTreeNode * node,
+                                gint column, gpointer data)
+{
+   (void) column;
+   Window * win = (Window *) data;
+   TreeItem * item = (TreeItem *) gtk_ctree_node_get_row_data
+      (GTK_CTREE (ctree), node);
+   if (item == nullptr || item->data == nullptr)
+      return;
+   CmmBasic * basic = (CmmBasic *) item->data;
+   win->fillProperties (basic);
+   win->jumpToNode (basic);
+}
+#endif
 
 #ifdef GTK4
 void activate (GtkApplication* app,

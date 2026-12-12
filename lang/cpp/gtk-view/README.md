@@ -32,14 +32,20 @@ Potřebuje `gtk3-devel`, `gobject-introspection-devel`, `g++` a volitelně
 cd lang/cpp/gtk-view
 make                 # GTK3 + GtkSourceView 3, do lang/_build/cpp-gtk-view
 make GTK=2           # varianta GTK2 + GtkSourceView 2
+make GTK=1           # varianta GTK1 (gtk+ 1.2, bez GtkSourceView)
 make SOURCE_VIEW=0   # bez zvýrazňování syntaxe (obyčejný GtkTextView)
 make run
 ```
 
-Původní ukázka měla větve GTK1/2/3/4; tato verze staví GTK2 nebo GTK3.
-GTK4 by potřeboval jiný souborový dialog (`GtkFileDialog` místo
+Původní ukázka měla větve GTK1/2/3/4; tato verze staví GTK1, GTK2 nebo
+GTK3. GTK4 by potřeboval jiný souborový dialog (`GtkFileDialog` místo
 `gtk_dialog_run`) a menu (`GtkPopoverMenuBar`), takže zatím není
 v makefile; GtkSourceView pro GTK4 (verze 5) v systému není.
+
+GTK1 používá `GtkText` (žádný `GtkTextView`), `GtkCTree` se signálem
+`tree_select_row`, `GtkFileSelection` a `gtk_notebook_set_page`; GtkSourceView
+pro GTK1 neexistuje, takže editor je bez zvýraznění. Paleta je v GTK1 bez
+ikon (původní cesty `/abc/icons/glade1` neexistují; `-DGTK1_ICONS` je zapne).
 
 ## Ověření bez klikání
 
@@ -48,6 +54,10 @@ v makefile; GtkSourceView pro GTK4 (verze 5) v systému není.
 # PARSE: ok nodes=76
 # ... text produktu ...
 ```
+
+Stejně funguje binárka z `make GTK=1` i `make GTK=2` (vždy je v
+`lang/_build/cpp-gtk-view/gtk-view.bin`; po přepnutí varianty použijte
+`make -B GTK=N`).
 
 `--batch` = otevři soubor, naparsuj, vypiš počet uzlů, produkt (nebo
 chybu) na stdout a skonči s 0/1. `--parse SOUBOR` totéž, ale okno

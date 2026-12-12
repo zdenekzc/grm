@@ -60,8 +60,14 @@ class Window
       static void cb_open (GtkWidget * widget, gpointer data);
       static void cb_parse (GtkWidget * widget, gpointer data);
       static void cb_quit (GtkWidget * widget, gpointer data);
+   #if GTK_CHECK_VERSION (2,0,0)
       static void cb_tree_activated (GtkTreeView * view, GtkTreePath * path,
                                      GtkTreeViewColumn * column, gpointer data);
+   #else
+      // GTK1: GtkCTree signal "tree_select_row"
+      static void cb_tree_activated (GtkCTree * ctree, GtkCTreeNode * node,
+                                     gint column, gpointer data);
+   #endif
 };
 
 // kate: indent-width 1; show-tabs true; replace-tabs true; remove-trailing-spaces all
