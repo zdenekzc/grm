@@ -1,0 +1,69 @@
+#ifndef __PROG_WIN__
+#define __PROG_WIN__
+
+#include <gtk/gtk.h>
+
+#include <string>
+#include <vector>
+
+#include "palette.h"
+#include "toolbox.h"
+#include "tree.h"
+#include "edit.h"
+#include "prop.h"
+
+class CmmBasic;
+
+class Window
+{
+   private:
+      GtkWidget * handle;
+
+      Palette * palette;
+      Toolbox * toolbox;
+      TreeView * tree;
+      GtkWidget * notebook;
+      Edit * edit;
+      PropertyView * prop;
+
+      GtkWidget * statusbar;
+
+      // -- parser (cmm.g): zdroj, AST strom, properties, Parser output --
+      GtkWidget * source_page;      // stranka notebooku se zdrojem
+      GtkWidget * output_page;      // stranka "Parser output"
+      GtkWidget * output_view;      // GtkTextView s vystupem produktu
+      std::string source_path;      // aktualne otevreny soubor
+      std::string output_text;      // text produktu (Parser output)
+      std::string parse_error;      // chyba parseru/lexeru ("" = ok)
+      bool parse_ok;
+
+      void fillProperties (CmmBasic * node);
+      void fillTree (CmmBasic * tree);
+      void jumpToNode (CmmBasic * node);
+      void showStatus (const std::string & msg);
+
+   public:
+      Window ();
+      void loadUI (string fileName);
+
+      void openFile (const std::string & path);
+      void parseSource ();
+
+      int astCount () const { return ast_nodes.size (); }
+      bool parseSuccess () const { return parse_ok; }
+      const std::string & outputText () const { return output_text; }
+      const std::string & errorText () const { return parse_error; }
+
+   private:
+      std::vector<CmmBasic *> ast_nodes;   // poradi polozek stromu -> uzel
+
+      static void cb_open (GtkWidget * widget, gpointer data);
+      static void cb_parse (GtkWidget * widget, gpointer data);
+      static void cb_quit (GtkWidget * widget, gpointer data);
+      static void cb_tree_activated (GtkTreeView * view, GtkTreePath * path,
+                                     GtkTreeViewColumn * column, gpointer data);
+};
+
+// kate: indent-width 1; show-tabs true; replace-tabs true; remove-trailing-spaces all
+
+#endif /* __PROG_WIN__ */

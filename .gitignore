@@ -77,3 +77,10 @@ lang/cpp/fltk-view/str.cc
 lang/cpp/fltk-view/str.h
 lang/cpp/fltk-view/textio.cc
 lang/cpp/fltk-view/textio.h
+
+# gtk-view: generated parser/product (translate-cmm.sh); runtime is linked
+# from lang/cpp/utils
+lang/cpp/gtk-view/cmm_parser.h
+lang/cpp/gtk-view/cmm_parser.cpp
+lang/cpp/gtk-view/cmm_product.h
+lang/cpp/gtk-view/cmm_product.cpp
