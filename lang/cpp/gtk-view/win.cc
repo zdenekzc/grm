@@ -138,7 +138,8 @@ public:
 #ifndef GTK4
 void menu_bar_add (GtkWidget * mainMenu, GtkWidget * menuItem)
 {
-   #ifdef GTK3
+   #ifdef GTK2
+      // GTK2 i GTK3: menu bar i menu jsou GtkMenuShell
       gtk_menu_shell_append (GTK_MENU_SHELL (mainMenu), menuItem);
    #else
       gtk_menu_bar_append (GTK_MENU_BAR (mainMenu), menuItem);
@@ -147,10 +148,10 @@ void menu_bar_add (GtkWidget * mainMenu, GtkWidget * menuItem)
 
 void menu_add (GtkWidget * mainMenu, GtkWidget * menuItem)
 {
-   #ifdef GTK3
+   #ifdef GTK2
       gtk_menu_shell_append (GTK_MENU_SHELL (mainMenu), menuItem);
    #else
-      gtk_menu_bar_append (GTK_MENU_BAR (mainMenu), menuItem);
+      gtk_menu_append (GTK_MENU (mainMenu), menuItem);
    #endif
 }
 #endif

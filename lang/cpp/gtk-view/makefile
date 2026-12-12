@@ -1,22 +1,44 @@
 # gtk-view: male IDE pro generovany C++ parser (cmm.g), obdoba fltk-view
 #
-#   make          vygeneruje cmm_parser/cmm_product (translate-cmm.sh)
-#                 a prelozi binarku do lang/_build/cpp-gtk-view
-#   make run      spusti GUI
-#   make clean    smaze binarku, vygenerovane soubory a objekty
+#   make             vygeneruje cmm_parser/cmm_product (translate-cmm.sh)
+#                    a prelozi binarku do lang/_build/cpp-gtk-view
+#   make GTK=2       varianta pro GTK2 (gtk+-2.0, GtkSourceView 2)
+#   make run         spusti GUI
+#   make clean       smaze binarku, vygenerovane soubory a objekty
 #
-# Puvodni ukazka byla GTK 1/2/3/4; tato vetev je GTK3 (gtk+-3.0).
-# Potrebuje: gtk3-devel, gobject-introspection-devel, g++.
+# Puvodni ukazka umela GTK 1/2/3/4; tato vetev stavi GTK2 nebo GTK3.
+# GTK4 by potreboval jinou praci se souborovym dialogem (GtkFileDialog
+# misto gtk_dialog_run) a menu - viz README.
+#
+# Potrebuje: gtk3-devel (nebo gtk2-devel), gobject-introspection-devel,
+#            g++ a volitelne gtksourceview3-devel (2 pro GTK2).
 #
 # Runtime (TextInput/EnvInput/TextOutput) se nelinkuje odtud, bere se
 # z lang/cpp/utils; parser_lexer.h tam definuje TreeIfc/PropertyIfc
 # a ParserLexer (fronta tokenu pro mark/rewind).
 
+GTK ?= 3
+
+ifeq ($(GTK),2)
+   GTK_PKG = gtk+-2.0
+   SV_PKG = gtksourceview-2.0
+else
+   GTK_PKG = gtk+-3.0
+   SV_PKG = gtksourceview-3.0
+endif
+
 CXXFLAGS = -std=c++20 -g -w -DNEW_TOOLS -I. -I../utils \
-           $(shell pkg-config gtk+-3.0 --cflags) \
+           $(shell pkg-config $(GTK_PKG) --cflags) \
            $(shell pkg-config gobject-introspection-1.0 --cflags)
-LDLIBS = $(shell pkg-config gtk+-3.0 --libs) \
+LDLIBS = $(shell pkg-config $(GTK_PKG) --libs) \
          $(shell pkg-config gobject-introspection-1.0 --libs)
+
+# GtkSourceView v editoru (zvyrazneni syntaxe "c"); make SOURCE_VIEW=0 vypne
+SOURCE_VIEW ?= $(shell pkg-config --exists $(SV_PKG) && echo 1 || echo 0)
+ifeq ($(SOURCE_VIEW),1)
+   CXXFLAGS += -DSOURCE_VIEW $(shell pkg-config $(SV_PKG) --cflags)
+   LDLIBS += $(shell pkg-config $(SV_PKG) --libs)
+endif
 
 OUT = ../../_build/cpp-gtk-view
 BIN = $(OUT)/gtk-view.bin

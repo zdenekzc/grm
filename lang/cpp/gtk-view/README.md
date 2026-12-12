@@ -12,7 +12,8 @@ zapojený stejně jako v ostatních views.
 - Runtime se nelinkuje odsud: makefile bere `lang/cpp/utils`
   (`textio`, `envio`, `str`, `conv`, `inf`), `parser_lexer.h` z něj
   definuje `TreeIfc`/`PropertyIfc` a `ParserLexer`.
-- `File > Open .cc` — soubor do editoru (GtkTextView).
+- `File > Open .cc` — soubor do editoru (GtkSourceView se zvýrazněním
+  syntaxe „c“; bez GtkSourceView obyčejný GtkTextView).
 - `File > Parse C--` — text z editoru (`openString`) projde generovaným
   parserem; chyby jdou přes `error_jump` (`inf.h`), ne výjimky.
 - AST se staví do stromu vlevo (`subitems ()`), vlastnosti vybraného
@@ -24,16 +25,21 @@ zapojený stejně jako v ostatních views.
 
 ## Build
 
-Potřebuje `gtk3-devel`, `gobject-introspection-devel`, `g++`.
+Potřebuje `gtk3-devel`, `gobject-introspection-devel`, `g++` a volitelně
+`gtksourceview3-devel`.
 
 ```sh
 cd lang/cpp/gtk-view
-make                 # knihovna se generuje do lang/_build/cpp-gtk-view
+make                 # GTK3 + GtkSourceView 3, do lang/_build/cpp-gtk-view
+make GTK=2           # varianta GTK2 + GtkSourceView 2
+make SOURCE_VIEW=0   # bez zvýrazňování syntaxe (obyčejný GtkTextView)
 make run
 ```
 
-Původní ukázka měla v makefile větve GTK1/2/3/4; tato verze staví GTK3
-(`gtk+-3.0`). GTK4 ani gtksourceview v tomto prostředí nejsou.
+Původní ukázka měla větve GTK1/2/3/4; tato verze staví GTK2 nebo GTK3.
+GTK4 by potřeboval jiný souborový dialog (`GtkFileDialog` místo
+`gtk_dialog_run`) a menu (`GtkPopoverMenuBar`), takže zatím není
+v makefile; GtkSourceView pro GTK4 (verze 5) v systému není.
 
 ## Ověření bez klikání
 
