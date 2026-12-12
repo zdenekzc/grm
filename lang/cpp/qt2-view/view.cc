@@ -244,8 +244,10 @@ Edit * Window::openEditor (QString fileName)
 void Window::openSource (QString fileName)
 {
    Edit * edit = openEditor (fileName);
-   if (edit != NULL)
+   if (edit != NULL) {
+      setCaption (fileName);
       showStatus ("opened");
+   }
 }
 
 void Window::openFile ()
@@ -646,6 +648,9 @@ extern "C" int main (int argc, char * argv [])
     // set_error_handlers ();
 
     QApplication a (argc, argv);
+    // Qt2 sám po zavření posledního okna nekončí (signál lastWindowClosed
+    // se jen oznámí); bez tohoto spojení proces zůstane běžet
+    QObject::connect (& a, SIGNAL(lastWindowClosed()), & a, SLOT(quit()));
 
     bool parse = false;
     bool batch = false;

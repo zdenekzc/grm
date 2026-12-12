@@ -376,6 +376,9 @@ void Window::runShell () { }
 extern "C" int main (int argc, char * argv [])
 {
     QApplication a (argc, argv);
+    // Qt1 sám po zavření posledního okna nekončí (signál lastWindowClosed
+    // jen oznámí); bez tohoto spojení proces zůstane běžet
+    QObject::connect (& a, SIGNAL(lastWindowClosed()), & a, SLOT(quit()));
 
     bool parse = false;
     bool batch = false;
