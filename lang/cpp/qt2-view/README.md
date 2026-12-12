@@ -27,7 +27,14 @@ strom se bere z `/big/build-qt/_library/qt-2.2.2`, `make QDIR=...` ho přepne).
 cd lang/cpp/qt2-view
 make                 # binárka do lang/_build/cpp-qt2-view
 make run
+
+sh run-example.sh              # tests/parsers/cmm_demo.cc, hned parsuje
+sh run-example.sh tests/examples/dama.cc
+sh run-example.sh --batch      # bez GUI: počet uzlů + produkt na stdout
 ```
+
+Skript odstraní `#include`/`#define` řádky do /tmp kopie (holý parser je
+neumí).
 
 `view.h` má `Q_OBJECT`, makefile spouští `moc` z Qt 2.2.2. Qt 2.2.2 `moc`
 hlavičky neprochází include cestami, třída se parsuje přímo.

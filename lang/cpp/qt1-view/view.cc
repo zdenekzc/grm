@@ -210,7 +210,9 @@ void Window::openSource (const QString & fileName)
 
 void Window::openFile ()
 {
-   QString fileName = QFileDialog::getOpenFileName (0, "*.cc *.cpp *.h");
+   // Qt1 QDir::setNameFilter zna jen jednu wildcard masku (ne seznam),
+   // "*.cc *.cpp" by nezobrazilo nic - C-- zdroje jsou .cc
+   QString fileName = QFileDialog::getOpenFileName (0, "*.cc");
    if (fileName.length () > 0)
       openSource (fileName);
 }

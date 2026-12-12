@@ -26,7 +26,14 @@ Obdoba [`gtk-view`](../gtk-view/) a [`fltk-view`](../fltk-view/), ale v Qt 1.44
 cd lang/cpp/qt1-view
 make                 # binárka do lang/_build/cpp-qt1-view
 make run
+
+sh run-example.sh              # tests/parsers/cmm_demo.cc, hned parsuje
+sh run-example.sh tests/examples/dama.cc
+sh run-example.sh --batch      # bez GUI: počet uzlů + produkt na stdout
 ```
+
+Skript odstraní `#include`/`#define` řádky do /tmp kopie (holý parser je
+neumí). Dialog Qt1 umí jen jednu masku (`*.cc`), ne seznam vzorů.
 
 `view.h` má `Q_OBJECT`, makefile spouští `moc` z Qt 1.44 (`view.moc`).
 Qt 1.44 `moc` nezná `-I`; hlavičky se do něj neincludují, třída se parsuje

@@ -236,6 +236,14 @@ void Window::loadUI (string fileName)
 
 #ifdef GTK4
    GtkApplication *app;
+
+   static void on_window_destroy (GtkWidget * widget, gpointer data)
+   {
+      (void) widget;
+      (void) data;
+      if (app != NULL)
+         g_application_quit (G_APPLICATION (app));
+   }
 #endif
 
 Window::Window () :
@@ -254,6 +262,8 @@ Window::Window () :
 {
    #ifdef GTK4
       handle = gtk_application_window_new (app);
+      gtk_window_set_default_size (GTK_WINDOW (handle), 1400, 900);
+      connect (handle, "destroy", G_CALLBACK (on_window_destroy), NULL);
       GtkWidget * vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
       gtk_window_set_child (GTK_WINDOW (handle), vbox);
    #else
@@ -701,12 +711,50 @@ static void fs_cancel (GtkWidget * widget, gpointer data)
 }
 #endif
 
+#ifdef GTK4
+/* GTK4: GtkFileDialog je asynchronni, GtkFileChooserDialog neexistuje */
+static void on_file_opened (GObject * source, GAsyncResult * result, gpointer data)
+{
+   GtkFileDialog * dialog = GTK_FILE_DIALOG (source);
+   GError * error = NULL;
+   GFile * file = gtk_file_dialog_open_finish (dialog, result, & error);
+   if (file != NULL) {
+      char * path = g_file_get_path (file);
+      if (path != NULL) {
+         ((Window *) data)->openFile (path);
+         g_free (path);
+      }
+      g_object_unref (file);
+   }
+   if (error != NULL)
+      g_error_free (error);
+}
+#endif
+
 void Window::cb_open (GtkWidget * widget, gpointer data)
 {
    (void) widget;
    Window * win = (Window *) data;
 
-#ifdef GTK2
+#ifdef GTK4
+   GtkFileDialog * dialog = gtk_file_dialog_new ();
+   gtk_file_dialog_set_title (dialog, "Open a .cc file");
+
+   GtkFileFilter * filter = gtk_file_filter_new ();
+   gtk_file_filter_set_name (filter, "C-- sources (*.cc, *.cpp, *.h)");
+   gtk_file_filter_add_pattern (filter, "*.cc");
+   gtk_file_filter_add_pattern (filter, "*.cpp");
+   gtk_file_filter_add_pattern (filter, "*.h");
+
+   GListStore * filters = g_list_store_new (GTK_TYPE_FILE_FILTER);
+   g_list_store_append (filters, filter);
+   gtk_file_dialog_set_filters (dialog, G_LIST_MODEL (filters));
+   g_object_unref (filters);
+
+   gtk_file_dialog_open (dialog, GTK_WINDOW (win->handle), NULL,
+                         on_file_opened, win);
+   g_object_unref (dialog);
+#elif defined (GTK2)
    GtkWidget * dialog = gtk_file_chooser_dialog_new ("Open a .cc file",
       GTK_WINDOW (win->handle), GTK_FILE_CHOOSER_ACTION_OPEN,
       "_Cancel", GTK_RESPONSE_CANCEL,
@@ -749,7 +797,12 @@ void Window::cb_quit (GtkWidget * widget, gpointer data)
 {
    (void) widget;
    (void) data;
+#ifdef GTK4
+   if (app != NULL)
+      g_application_quit (G_APPLICATION (app));
+#else
    gtk_main_quit ();
+#endif
 }
 
 #ifdef GTK2
@@ -787,12 +840,33 @@ void Window::cb_tree_activated (GtkCTree * ctree, GtkCTreeNode * node,
 #endif
 
 #ifdef GTK4
-void activate (GtkApplication* app,
-               gpointer        user_data)
+static bool start_parse = false;
+static bool start_batch = false;
+static const char * start_file = NULL;
+static int start_status = 0;
+
+void activate (GtkApplication* application, gpointer user_data)
 {
-   g_message ("activate");
+   (void) user_data;
    Window * win = new Window ();
-   (void) win;
+
+   if (start_file != NULL)
+      win->openFile (start_file);
+   if (start_parse)
+      win->parseSource ();
+
+   if (start_batch) {
+      printf ("PARSE: %s nodes=%d\n",
+              win->parseSuccess () ? "ok" : "error", win->astCount ());
+      if (! win->parseSuccess ())
+         printf ("ERROR: %s\n", win->errorText ().c_str ());
+      printf ("%s", win->outputText ().c_str ());
+      start_status = win->parseSuccess () ? 0 : 1;
+      g_application_quit (G_APPLICATION (application));
+      return;
+   }
+
+   gtk_window_present (GTK_WINDOW (win->windowHandle ()));
 }
 #endif
 
@@ -820,11 +894,19 @@ extern "C" int main (int argc, char * argv [])
    }
 
    #ifdef GTK4
+      start_parse = parse;
+      start_batch = batch;
+      start_file = open_file;
       app = gtk_application_new ("org.gtk.example", G_APPLICATION_FLAGS_NONE);
       g_signal_connect (app, "activate", G_CALLBACK (activate), NULL);
-      int status = g_application_run (G_APPLICATION (app), argc, argv);
+      /* GApplication odmita nezname volby (--batch, --parse) i soubor;
+         argumenty jsme uz rozebrali sami, predame jen jmeno programu */
+      char * app_argv [2];
+      app_argv [0] = argv [0];
+      app_argv [1] = NULL;
+      g_application_run (G_APPLICATION (app), 1, app_argv);
       g_object_unref (app);
-      return status;
+      return start_status;
    #else
       Window * win = new Window ();
 

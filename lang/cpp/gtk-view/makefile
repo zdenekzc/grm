@@ -2,16 +2,16 @@
 #
 #   make             vygeneruje cmm_parser/cmm_product (translate-cmm.sh)
 #                    a prelozi binarku do lang/_build/cpp-gtk-view
-#   make GTK=2       varianta pro GTK2 (gtk+-2.0, GtkSourceView 2)
 #   make GTK=1       varianta pro GTK1 (gtk+ 1.2, bez GtkSourceView)
-#   make run         spusti GUI
-#   make clean       smaze binarku, vygenerovane soubory a objekty
+#   make GTK=2       varianta pro GTK2 (gtk+-2.0, GtkSourceView 2)
+#   make GTK=4       varianta pro GTK4 (gtk4, bez GtkSourceView - chybi verze 5)
+#   make run         spusti GUI (aktualni GTK=)
+#   make clean       smaze binarky vsech variant, vygenerovane soubory a objekty
 #
-# Puvodni ukazka umela GTK 1/2/3/4; tato vetev stavi GTK1, GTK2 nebo GTK3.
-# GTK4 by potreboval jinou praci se souborovym dialogem (GtkFileDialog
-# misto gtk_dialog_run) a menu - viz README.
+# Kazda varianta ma vlastni binarku gtk-view-gtk<N>.bin, takze se pri
+# prepinani GTK= nemusi prekladat znovu.
 #
-# Potrebuje: gtk3-devel (nebo gtk2-devel/gtk+-devel),
+# Potrebuje: gtk3-devel (nebo gtk2-devel/gtk+-devel/gtk4-devel),
 #            gobject-introspection-devel, g++ a volitelne
 #            gtksourceview3-devel (2 pro GTK2).
 #
@@ -27,6 +27,9 @@ ifeq ($(GTK),1)
 else ifeq ($(GTK),2)
    GTK_PKG = gtk+-2.0
    SV_PKG = gtksourceview-2.0
+else ifeq ($(GTK),4)
+   GTK_PKG = gtk4
+   SV_PKG =            # GtkSourceView 5 neni; 4 je pro GTK3
 else
    GTK_PKG = gtk+-3.0
    SV_PKG = gtksourceview-3.0
@@ -50,7 +53,7 @@ ifeq ($(SOURCE_VIEW),1)
 endif
 
 OUT = ../../_build/cpp-gtk-view
-BIN = $(OUT)/gtk-view.bin
+BIN = $(OUT)/gtk-view-gtk$(GTK).bin
 
 GENERATED = cmm_parser.h cmm_parser.cpp cmm_product.h cmm_product.cpp
 STAMP = $(OUT)/grammar.stamp
@@ -77,7 +80,7 @@ run: $(BIN)
 	$(BIN)
 
 clean:
-	rm -f $(BIN) $(STAMP) $(GENERATED) *.o
+	rm -f $(OUT)/gtk-view-gtk*.bin $(STAMP) $(GENERATED) *.o
 	rm -rf .deps
 
 .PHONY: parser run clean

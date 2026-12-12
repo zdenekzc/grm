@@ -29,7 +29,14 @@ Obdoba [`qt2-view`](../qt2-view/), [`qt1-view`](../qt1-view/),
 cd lang/cpp/qt3-view
 make                 # binárka do lang/_build/cpp-qt3-view
 make run
+
+sh run-example.sh              # tests/parsers/cmm_demo.cc, hned parsuje
+sh run-example.sh tests/examples/dama.cc
+sh run-example.sh --batch      # bez GUI: počet uzlů + produkt na stdout
 ```
+
+Skript odstraní `#include`/`#define` řádky do /tmp kopie (holý parser je
+neumí).
 
 `view.h` má `Q_OBJECT`, makefile spouští systémový `moc` (Qt 3.3). Ten
 nepodporuje `-I`; hlavičky se neprochází a `view.h` se parsuje přímo.

@@ -25,22 +25,35 @@ zapojený stejně jako v ostatních views.
 
 ## Build
 
-Potřebuje `gtk3-devel`, `gobject-introspection-devel`, `g++` a volitelně
-`gtksourceview3-devel`.
+Potřebuje `gtk3-devel` (nebo `gtk2-devel`/`gtk+-devel`/`gtk4-devel`),
+`gobject-introspection-devel`, `g++` a volitelně `gtksourceview3-devel`
+(2 pro GTK2).
 
 ```sh
 cd lang/cpp/gtk-view
-make                 # GTK3 + GtkSourceView 3, do lang/_build/cpp-gtk-view
+make                 # GTK3 + GtkSourceView 3
 make GTK=2           # varianta GTK2 + GtkSourceView 2
 make GTK=1           # varianta GTK1 (gtk+ 1.2, bez GtkSourceView)
+make GTK=4           # varianta GTK4 (GtkFileDialog, bez GtkSourceView 5)
 make SOURCE_VIEW=0   # bez zvýrazňování syntaxe (obyčejný GtkTextView)
 make run
 ```
 
-Původní ukázka měla větve GTK1/2/3/4; tato verze staví GTK1, GTK2 nebo
-GTK3. GTK4 by potřeboval jiný souborový dialog (`GtkFileDialog` místo
-`gtk_dialog_run`) a menu (`GtkPopoverMenuBar`), takže zatím není
-v makefile; GtkSourceView pro GTK4 (verze 5) v systému není.
+Každá varianta má vlastní binárku `lang/_build/cpp-gtk-view/gtk-view-gtkN.bin`,
+takže přepnutí `GTK=` nevyžaduje nový překlad.
+
+Ukázkové spuštění (default `tests/parsers/cmm_demo.cc`, hned parsuje;
+`#include` řádky se odstraní do /tmp kopie):
+
+```sh
+sh run-example.sh            # GTK3
+sh run-example-gtk1.sh       # zkratky pro GTK1/2/3/4
+sh run-example-gtk4.sh tests/examples/dama.cc
+```
+
+GTK4: `GtkFileDialog` (asynchronní) místo `gtk_dialog_run`, `g_application_quit`
+místo `gtk_main_quit`, menu je jen v GTK1/2/3 (GTK4 okno se otevírá přes
+`gtk_window_present`); GtkSourceView pro GTK4 (verze 5) v systému není.
 
 GTK1 používá `GtkText` (žádný `GtkTextView`), `GtkCTree` se signálem
 `tree_select_row`, `GtkFileSelection` a `gtk_notebook_set_page`; GtkSourceView
@@ -50,14 +63,14 @@ ikon (původní cesty `/abc/icons/glade1` neexistují; `-DGTK1_ICONS` je zapne).
 ## Ověření bez klikání
 
 ```sh
-./lang/_build/cpp-gtk-view/gtk-view.bin --batch tests/parsers/cmm_min.cc
+./lang/_build/cpp-gtk-view/gtk-view-gtk3.bin --batch tests/parsers/cmm_min.cc
 # PARSE: ok nodes=76
 # ... text produktu ...
+
+sh run-example.sh --batch     # totéž přes skript (default cmm_demo.cc)
 ```
 
-Stejně funguje binárka z `make GTK=1` i `make GTK=2` (vždy je v
-`lang/_build/cpp-gtk-view/gtk-view.bin`; po přepnutí varianty použijte
-`make -B GTK=N`).
+Stejně fungují binárky `gtk-view-gtk1.bin` … `gtk-view-gtk4.bin`.
 
 `--batch` = otevři soubor, naparsuj, vypiš počet uzlů, produkt (nebo
 chybu) na stdout a skonči s 0/1. `--parse SOUBOR` totéž, ale okno

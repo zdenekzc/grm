@@ -46,6 +46,8 @@ class Window
       Window ();
       void loadUI (string fileName);
 
+      GtkWidget * windowHandle () const { return handle; }
+
       void openFile (const std::string & path);
       void parseSource ();
 
