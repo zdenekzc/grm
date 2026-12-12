@@ -387,6 +387,7 @@ class RewindInput : public MixedInput
 
    protected:
       void retrieve (); // read new token or recall from queue
+      void advance (); // TextInput read..., check...: retrieve during mark / replay, otherwise getToken
 
    public:
       InputItem * mark ();

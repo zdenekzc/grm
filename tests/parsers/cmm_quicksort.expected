@@ -1,1 +1,1 @@
-N=1000a[N]swap(int&a,int&b){t=a=b=t}quicksort(intr,ints){h=a}
+constintN=1000;inta[N];inlinevoidswap(int&a,int&b){intt=a;a=b;b=t;}voidquicksort(intr,ints){inth=a;}

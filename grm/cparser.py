@@ -399,7 +399,8 @@ class CParser (ToParser) :
    def enumConvName (self, grammar, enum_name) :
        # jmeno konvertoru enum -> text; z options { conv_func_prefix,
        # conv_func_remove } (gram: to + jmeno bez "Cmm" -> toBasic_kind),
-       # bez voleb "to" + plne jmeno (toCmmBasicKind)
+       # bez voleb "to" + plne jmeno (toCmmBasicKind);
+       # --gram-compat: remove "Cmm" i bez options (jako gram)
        prefix = "to"
        remove = ""
        if grammar != None :
@@ -407,6 +408,8 @@ class CParser (ToParser) :
           if prefix == "" :
              prefix = "to"
           remove = grammar.option_dict.get ("conv_func_remove", "")
+          if remove == "" and getattr (self, "gram_compat", False) :
+             remove = "Cmm"
        if remove != "" and enum_name.startswith (remove) :
           enum_name = enum_name [len (remove):]
        return prefix + enum_name
@@ -500,15 +503,30 @@ class CParser (ToParser) :
        for inx in range (len (enum.values)) :
           index [enum.values [inx]] = inx
 
+       def tag_enum_of (type) :
+          # typ pole s tagem - i zdedeneho z baze (kind je deklarovane v CmmBasic,
+          # odvozene tridy ho v fields nemaji); prechazi se retezu bazi
+          # (super_type je struktura, nebo jmeno)
+          t = type
+          while t != None :
+             if t.tag_name != "" and getattr (t, "fields", None) and t.tag_name in t.fields :
+                return t.fields [t.tag_name].field_type
+             sup = t.super_type
+             if sup is None or sup == "" :
+                return ""
+             t = sup if not isinstance (sup, str) else grammar.struct_dict.get (sup)
+          return ""
+
        def subtree_tags (type) :
           # jen tagy, jejichz pole je tohoto enumu: kazda trida muze mit
           # vlastni enum tagu (CmmDeclaratorKind), hodnoty se mohou jmenovat
-          # stejne v ruznych enumech
+          # stejne v ruznych enumech; trida muze mit vic tag hodnot
+          # (CmmBinaryExpr: binaryExpr, mulExpr, ... z <set kind=...>)
           tags = [ ]
-          if type.tag_value in index and type.tag_name != "" \
-                and type.tag_name in type.fields \
-                and type.fields [type.tag_name].field_type == enum.enum_name :
-             tags.append (type.tag_value)
+          if tag_enum_of (type) == enum.enum_name :
+             for value in getattr (type, "tag_values", [ ]) :
+                if value in index :
+                   tags.append (value)
           for sub in type.sub_types :
              tags.extend (subtree_tags (sub))
           return tags
@@ -1263,6 +1281,10 @@ class CParser (ToParser) :
              if self.rust :
                 # semantic predicates only inspect the record
                 self.put_param ("item", "& " + self.pointer (self.subst (grammar, m.param_type)))
+             elif getattr (m, "reference", False) :
+                # gram execute_on_new: parametr je reference (CmmExpr * & item) -
+                # hook muze uzel nahradit (parser_operator_expr)
+                self.put_param ("item", self.pointer (self.subst (grammar, m.param_type)), ref = True)
              else :
                 self.put_param ("item", self.pointer (self.subst (grammar, m.param_type)))
           self.put_func_body ()
@@ -1427,6 +1449,11 @@ class CParser (ToParser) :
        self.put_end (semicolon = True)
        if self.rust :
           self.putLn (self.access + "nextToken" + self.call + ";")
+       elif self.cpp and self.token_inherited :
+          # parser dedi lexerovou bazi (EnvInput z utils/textio): token se cte
+          # pres frontu (mark/rewind) - advance () jako gram; nextToken () cte
+          # primo z lexeru a odlozene parsovani (deferred body) by ztratilo tokeny
+          self.putLn (self.nested + "advance" + self.call + ";")
        else :
           self.putLn (self.nested + "nextToken" + self.call + ";")
        self.put_func_end ()
@@ -1926,7 +1953,8 @@ class CParser (ToParser) :
    def headerFromRule (self, grammar, rule, only_header = False, cls = "") :
        params = ""
 
-       self.put_func ("parse_" + rule.name, self.pointer (self.subst (grammar, rule.rule_type)), cls)
+       self.put_func ("parse_" + rule.name, self.pointer (self.subst (grammar, rule.rule_type)), cls,
+                      virtual = self.virtual_parse)
 
        if rule.rule_mode == "modify" :
           # Pascal: "result" is the implicit function result - parameter "item" (parserFromRule)
@@ -2001,7 +2029,7 @@ class CParser (ToParser) :
        self.put_func_end ()
        self.empty_line ()
 
-   def parserFromExpression (self, grammar, rule, expr) :
+   def parserFromExpression (self, grammar, rule, expr, mark = "") :
        # Nullable alternatives go last (same as toparser.py): a nullable
        # alternative has no condition of its own and becomes the final
        # "else" branch. Without the reorder a nullable alternative in the
@@ -2021,6 +2049,7 @@ class CParser (ToParser) :
        start = True
        stop = False
        for alt in reordered :
+           tail = False
            if cnt > 1 :
               if stop :
                  grammar.warning ("Cannot construct alternative condition")
@@ -2042,25 +2071,35 @@ class CParser (ToParser) :
                  self.put_then ()
               start = False
               self.put_begin ()
-           self.parserFromAlternative (grammar, rule, alt)
+           else :
+              # jedina alternativa bloku (bez '?'): gram ji bere jako tail
+              # (bez podminky) - za ni vola execute_on_choose
+              # Rust: jen hook za cyklem (expr.continue_expr) - v tele <new>
+              # alternativy je result presunuty do store, & result by neproslo
+              tail = mark != "?" and not self.rust
+           self.parserFromAlternative (grammar, rule, alt, choose_hook = tail or expr.continue_expr)
            if cnt > 1 :
               self.put_end ()
-       if cnt > 1 and not stop:
+       # gram: else stop ("Unexpected token") jen kdyz zadna alternativa neni
+       # prazdna (nullable) - prazdna alternativa znamena, ze blok muze zustat
+       # nespárovan (napr. telo konstruktoru chybi u lazy instance sablony)
+       if cnt > 1 and not stop and not any (getattr (alt, "nullable", False) for alt in expr.alternatives) :
           self.send ("else")
           self.put_begin ()
           self.putLn (self.access + "stop (" +  self.quote ("Unexpected token") + self.string_suffix + ");")
           self.put_end (semicolon = True)
-       if expr.continue_expr :
-          self.executeMethod (grammar, grammar.execute_on_choose, rule.name)
 
-   def parserFromAlternative (self, grammar, rule, alt) :
+   def parserFromAlternative (self, grammar, rule, alt, choose_hook = False) :
        opened_branch = False
        opened_if = False
        new_result = None   # Rust: <new> object composed into `result` at the end
+       produced_new = False   # gram execute_on_new: alternativa vytvorila novy uzel
        for item in alt.items :
            if isinstance (item, Terminal) :
               self.parserFromTerminal (grammar, rule, item)
            elif isinstance (item, Nonterminal) :
+              if item.continue_item :
+                 produced_new = True   # cyklicka pokracovani retezce (binarni vyrazy)
               self.parserFromNonterminal (grammar, rule, item)
            elif isinstance (item, Ebnf) :
               if alt.select_alt :
@@ -2112,6 +2151,7 @@ class CParser (ToParser) :
                  new_result = item.current_result
               else :
                  self.put_assign ("result", item.current_result)
+              produced_new = True   # <new>: novy uzel (cast_expr, binarni retezce)
               if grammar.show_tree :
                  self.put_monitor ("openObject", item.current_result)
                  opened_branch = True
@@ -2121,6 +2161,14 @@ class CParser (ToParser) :
               grammar.error ("Unknown alternative item: " + item.__class__.__name__)
        if new_result != None :
           self.put_assign ("result", new_result + ".clone ()")
+       if choose_hook :
+          # gram execute_on_choose: za alternativou cyklu (jako on_binary_expr),
+          # jeste pred execute_on_new - poradi hooku je dulezite (typ uzlu)
+          self.executeMethod (grammar, grammar.execute_on_choose, rule.name)
+       if produced_new and rule.name in grammar.execute_on_new :
+          # gram execute_on_new: konec alternativy, ktera vytvorila novy uzel -
+          # az po vsech polozkach (on_binary_expr, ...) a s promennou vysledku
+          self.putLn (grammar.execute_on_new [rule.name] + " (result);")
        if opened_branch :
           self.put_monitor ("closeObject")
        if opened_if :
@@ -2145,7 +2193,7 @@ class CParser (ToParser) :
              self.put_do ()
           self.put_begin ()
 
-       self.parserFromExpression (grammar, rule, ebnf.expr)
+       self.parserFromExpression (grammar, rule, ebnf.expr, mark = ebnf.mark)
 
        if ebnf.mark != "" :
           self.put_end (semicolon = True)
@@ -2218,6 +2266,14 @@ class CParser (ToParser) :
              else :
                 self.put_vector_add_end () # close append parameters
        self.putLn (";")
+
+       # gram execute_on_new: select polozka volajici pravidlo v "new" rezimu
+       # prave vytvorila novy uzel - hook hned za volanim (unarni vyrazy);
+       # continue polozky a <new> hookuji na konci alternativy (parserFromAlternative)
+       if item.select_item and not item.add and item.variable == "" \
+             and item.rule_ref != None and item.rule_ref.rule_mode == "new" \
+             and rule.name in grammar.execute_on_new :
+          self.putLn (grammar.execute_on_new [rule.name] + " (" + item.current_result + ");")
 
        if self.with_stack and (item.add or (item.variable != "" and item.rule_ref != None              and item.rule_ref.rule_mode in ("new", "select", "return"))) :
           # ulozeny uzel opousti zasobnik (push udelala tvorici pravidlo;
@@ -2297,6 +2353,7 @@ class CParser (ToParser) :
        self.description_file = ""        # vystupni soubor popisu gramatiky (.tpp)
        self.owner_class = ""             # trida pro put_func (default: class_name)
        self.with_stack = False           # zasobnik vytvorenych uzlu (options with_stack)
+       self.virtual_parse = False        # virtual u parse_* metod (options virtual_parse, jako gram)
 
    def old_conv_name (self, type_name) :
        # CmmSimpleDecl -> toSimpleDecl (nazvy z generovaneho cmm_data.hpp)
@@ -2630,16 +2687,57 @@ class CParser (ToParser) :
            self.put_class_forw (type.type_name)
        self.putLn ()
 
+       if self.cpp and self.old_aux :
+          # PropertyIfc/TreeIfc jako gram (browser_code): metody properties/subitems
+          # CmmBasic je potrebuji, implementuje je dump.cc (DumpProps)
+          self.putLn ("class PropertyIfc;")
+          self.putLn ("class TreeIfc;")
+          self.putLn ()
+
        self.putLn ("typedef int " + self.symbol_name + ";")
        self.putLn ()
 
        self.declareEnumTypes (grammar)
        self.declareStructures (grammar)
 
+       if self.cpp and self.old_aux :
+          self.declareIfcClasses (grammar)
+
        if self.ns_close != "" :
           self.putLn (self.ns_close)
 
        self.put_header_endif (header_name)
+
+   def declareIfcClasses (self, grammar) :
+      "PropertyIfc a TreeIfc jako gram: virtualni add_* metody, tela v dump.cc"
+      self.putLn ("class PropertyIfc")
+      self.putLn ("{")
+      self.putLn ("   public:")
+      for name, type in (("add_bool", "bool"), ("add_schar", "signed char"),
+                         ("add_short", "short"), ("add_int", "int"),
+                         ("add_long_long", "long long"),
+                         ("add_unsigned_char", "unsigned char"),
+                         ("add_unsigned_short", "unsigned short"),
+                         ("add_unsigned_int", "unsigned int"),
+                         ("add_unsigned_long_long", "unsigned long long"),
+                         ("add_string", "string"), ("add_memory", "Memory")) :
+          self.putLn ("      virtual void " + name + " (string name, " + type + " value) {  }")
+      self.putLn ("      virtual void add_pointer (string name, " + self.base_name + " * value) {  }")
+      self.putLn ("      virtual void add_unknown (string name) {  }")
+      self.putLn ()
+      self.putLn ("   public:")
+      self.putLn ("      PropertyIfc ();")
+      self.putLn ("};")
+      self.putLn ()
+      self.putLn ("class TreeIfc")
+      self.putLn ("{")
+      self.putLn ("   public:")
+      self.putLn ("      virtual void add (string name, " + self.base_name + " * value) {  }")
+      self.putLn ()
+      self.putLn ("   public:")
+      self.putLn ("      TreeIfc ();")
+      self.putLn ("};")
+      self.putLn ()
 
    def dataCode (self, grammar) :
        "konvertory enumu, konstruktory, conv_/to*, properties, listy - jako cmm_data.cpp"
@@ -2654,6 +2752,17 @@ class CParser (ToParser) :
        self.implementStructures (grammar)
        if self.cpp and self.old_aux :
           self.implementAuxMethods (grammar)
+          # konstruktory rozhrani (jako gram)
+          self.putLn ("/* PropertyIfc */")
+          self.putLn ()
+          self.putLn ("PropertyIfc::PropertyIfc ()")
+          self.putLn ("{ }")
+          self.putLn ()
+          self.putLn ("/* TreeIfc */")
+          self.putLn ()
+          self.putLn ("TreeIfc::TreeIfc ()")
+          self.putLn ("{ }")
+          self.putLn ()
        if self.cpp and self.old_lists :
           self.implementListMethods (grammar)
 
@@ -3013,9 +3122,11 @@ if __name__ == "__main__" :
          os.path.abspath (opts.parser_members), header_dir).replace (os.sep, "/")
 
    grammar = Grammar ()
+   grammar.gram_compat = opts.gram_compat   # jmena enumu a konvertoru jako gram (CmmBasic_kind, toBasic_kind)
    grammar.openFile (inputFileName)
    grammar.parseRules ()
    grammar.close ()
+   grammar.addTags ()   # tag hodnoty trid bez vlastni hodnoty (jako gram add_tags)
 
    if opts.gram_compat :
       product.gram_compat = True
@@ -3096,8 +3207,12 @@ if __name__ == "__main__" :
             product.lexer_file = lexer_file_name
             product.lexer_class_name = grammar.option_dict.get ("lexer_class", "Lexer")
             product.description_file = grammar.option_dict.get ("description_output", "")
-            # zasobnik vytvorenych uzlu (jako gram with_stack)
-            product.with_stack = grammar.option_dict.get ("with_stack", False) == True
+            # zasobnik vytvorenych uzlu (jako gram with_stack; gram ma
+            # default true - gram/grammar.h setup, proto i --gram-compat)
+            product.with_stack = grammar.option_dict.get ("with_stack", True if product.gram_compat else False) == True
+            # virtual u parse_* metod (jako gram virtual_parse; CmmCompiler
+            # prekryva parse_declaration / parse_member_item - library headers)
+            product.virtual_parse = grammar.option_dict.get ("virtual_parse", False) == True
 
       if product.split_outputs :
          # soubory z options prijdou vedle parseru (jmena v includes jsou holá)
