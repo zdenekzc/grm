@@ -98,3 +98,10 @@ lang/cpp/qt2-view/cmm_parser.cpp
 lang/cpp/qt2-view/cmm_product.h
 lang/cpp/qt2-view/cmm_product.cpp
 lang/cpp/qt2-view/view.moc
+
+# qt3-view: generated parser/product + moc
+lang/cpp/qt3-view/cmm_parser.h
+lang/cpp/qt3-view/cmm_parser.cpp
+lang/cpp/qt3-view/cmm_product.h
+lang/cpp/qt3-view/cmm_product.cpp
+lang/cpp/qt3-view/view.moc
