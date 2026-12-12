@@ -16,7 +16,8 @@ Obdoba [`qt2-view`](../qt2-view/), [`qt1-view`](../qt1-view/),
   `setProperty`, takže dynamická property „fileName“ nefunguje).
 - `File > Parse C--` — text aktuální záložky (`openString`) projde generovaným
   parserem; chyby přes `error_jump` (`inf.h`), ne výjimky.
-- AST strom vlevo (`subitems ()`), vlastnosti vybraného uzlu vpravo
+- Vlevo dva stromy pod sebou: **Classes** (třídy, členové, metody) a **AST**
+  (`subitems ()`); vlastnosti vybraného uzlu vpravo
   (`properties ()`, `QTable`), klik na uzel (`selectionChanged`) skočí na
   řádek (`Edit::select`); `QTextEdit` vespod je `Parser output`
   (`Qt::PlainText`, read-only).

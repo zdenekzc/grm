@@ -34,6 +34,7 @@ class TreeView
       TreeView ();
       void add (TreeItem * item);
       void clear ();
+      void expandAll ();
 };
 
 class TreeItem

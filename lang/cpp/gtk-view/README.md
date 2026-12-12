@@ -16,7 +16,8 @@ zapojený stejně jako v ostatních views.
   syntaxe „c“; bez GtkSourceView obyčejný GtkTextView).
 - `File > Parse C--` — text z editoru (`openString`) projde generovaným
   parserem; chyby jdou přes `error_jump` (`inf.h`), ne výjimky.
-- AST se staví do stromu vlevo (`subitems ()`), vlastnosti vybraného
+- Vlevo jsou dva stromy v záložkách **Classes** (třídy, jejich členové
+  a metody) a **AST** (`subitems ()`), vlastnosti vybraného
   uzlu do tabulky vpravo (`properties ()`), klik na uzel skočí na řádek
   ve zdroji.
 - `Parser output` — produkt s reálnými predikáty

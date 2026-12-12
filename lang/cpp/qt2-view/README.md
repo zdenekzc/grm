@@ -14,7 +14,8 @@ strom se bere z `/big/build-qt/_library/qt-2.2.2`, `make QDIR=...` ho přepne).
 - `File > Open ...` — soubor do nové záložky (`QTabWidget`, `QMultiLineEdit`).
 - `File > Parse C--` — text aktuální záložky (`openString`) projde generovaným
   parserem; chyby přes `error_jump` (`inf.h`), ne výjimky.
-- AST strom vlevo (`subitems ()`), vlastnosti vybraného uzlu vpravo
+- Vlevo dva stromy pod sebou: **Classes** (třídy, členové, metody) a **AST**
+  (`subitems ()`); vlastnosti vybraného uzlu vpravo
   (`properties ()`, `QTable`), klik na uzel (`selectionChanged`) skočí na
   řádek (`Edit::select`); `QTextView` vespod je `Parser output`
   (`Qt::PlainText`).

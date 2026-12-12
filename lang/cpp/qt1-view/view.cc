@@ -108,6 +108,47 @@ public:
 };
 
 /* ---------------------------------------------------------------------- */
+/* hledani trid v obecnem uzlu (jako fltk-view SubWalker)                  */
+
+class ClassWalker : public TreeIfc
+{
+   Window * win;
+   QListViewItem * parent;
+   int depth;
+
+public:
+   ClassWalker (Window * w, QListViewItem * p, int d)
+      : win (w), parent (p), depth (d) { }
+
+   void add (string name, CmmBasic * value) override {
+      (void) name;
+      win->walkClasses (value, parent, depth + 1);
+   }
+};
+
+/* jmeno deklaratoru pres subitems (pointer/funkce/pole/vnoreny)          */
+
+class NameWalker : public TreeIfc
+{
+   Window * win;
+   std::string * result;
+
+public:
+   NameWalker (Window * w, std::string * r) : win (w), result (r) { }
+
+   void add (string name, CmmBasic * value) override {
+      (void) name;
+      if (! result->empty () || value == nullptr)
+         return;
+      if (CmmDeclarator * inner = dynamic_cast<CmmDeclarator *> (value)) {
+         std::string sub = win->declaratorName (inner);
+         if (! sub.empty ())
+            * result = sub;
+      }
+   }
+};
+
+/* ---------------------------------------------------------------------- */
 
 QPopupMenu * Window::addTopMenu (QString title)
 {
@@ -158,7 +199,13 @@ Window::Window (QWidget * parent) :
    vsplitter->setOrientation (QSplitter::Vertical);
 
    hsplitter = new QSplitter (vsplitter);
-   tree = new Tree (hsplitter);
+   tree_split = new QSplitter (hsplitter);
+   tree_split->setOrientation (QSplitter::Vertical);   // Qt1 nema Qt::Vertical
+   class_tree = new Tree (tree_split);
+   tree = new Tree (tree_split);
+   // Qt QListView defaultne sorti sloupec 0 (abecedne); Unsorted v Qt1
+   // znamena vlozeni na zacatek (poradi by se otocilo), takze nechavame sortit
+
    hsplitter2 = new QSplitter (hsplitter);
    edit = new Edit (hsplitter2);
    prop = new QListView (hsplitter2);
@@ -168,6 +215,10 @@ Window::Window (QWidget * parent) :
 
    vsplitter->setResizeMode (hsplitter, QSplitter::Stretch);
    setCentralWidget (vsplitter);
+
+   class_tree->addColumn ("Classes");
+   connect (class_tree, SIGNAL(selectionChanged(QListViewItem*)),
+            this, SLOT(treeSelectionChanged(QListViewItem*)));
 
    tree->addColumn ("AST");
    connect (tree, SIGNAL(selectionChanged(QListViewItem*)),
@@ -291,6 +342,10 @@ void Window::parseSource ()
       ast->subitems (& filler);
       fillProperties (ast);
 
+      /* druhy strom: tridy a deklarace */
+      class_tree->clear ();
+      walkClasses (ast, NULL, 0);
+
       /* produkt: soubor pres cmm_comp (realne predikaty, jako fltk-view),
          jinak generovany produkt se stuby */
       std::string out;
@@ -346,6 +401,79 @@ void Window::jumpToNode (CmmBasic * node)
       return;
    edit->select (node->src_line);
    edit->setFocus ();
+}
+
+/* ---------------------------------------------------------------------- */
+/* strom trid: tridy, jejich clenove a metody (jako fltk-view)             */
+
+QListViewItem * Window::addClassItem (QListViewItem * parent,
+                                      const std::string & label, CmmBasic * node)
+{
+   AstItem * item = parent != NULL
+      ? new AstItem (parent, label.c_str (), node)
+      : new AstItem (class_tree, label.c_str (), node);
+   item->setOpen (true);
+   return item;
+}
+
+std::string Window::declaratorName (CmmDeclarator * declarator)
+{
+   if (declarator == nullptr)
+      return "";
+   if (CmmBasicDeclarator * basic =
+          dynamic_cast<CmmBasicDeclarator *> (declarator)) {
+      CmmSimpleName * simple = dynamic_cast<CmmSimpleName *> (basic->qual_name);
+      return simple != nullptr ? simple->id : std::string ();
+   }
+   std::string result;
+   NameWalker walker (this, & result);
+   declarator->subitems (& walker);
+   return result;
+}
+
+void Window::classItem (QListViewItem * parent, CmmStat * stat, int depth)
+{
+   if (stat == nullptr || depth > 12)
+      return;
+   if (dynamic_cast<CmmClassDecl *> (stat) != nullptr) {
+      walkClasses (stat, parent, depth);   // vnorena trida
+      return;
+   }
+   CmmSimpleDecl * decl = dynamic_cast<CmmSimpleDecl *> (stat);
+   if (decl == nullptr)
+      return;
+   bool is_method = decl->body != nullptr;
+   int count = decl->items.size ();
+   for (int i = 0 ; i < count ; i++) {
+      CmmSimpleItem * item = decl->items.get (i);
+      if (item == nullptr || item->declarator == nullptr)
+         continue;
+      std::string name = declaratorName (item->declarator);
+      if (name.empty ())
+         continue;
+      addClassItem (parent, name + (is_method ? " ()" : ""), stat);
+   }
+}
+
+void Window::walkClasses (CmmBasic * node, QListViewItem * parent, int depth)
+{
+   if (node == nullptr || depth > 12)
+      return;
+   CmmClassDecl * cls = dynamic_cast<CmmClassDecl *> (node);
+   if (cls != nullptr) {
+      std::string name = "?";
+      if (cls->simp_name != nullptr)
+         name = cls->simp_name->id;
+      QListViewItem * item = addClassItem (parent, "class " + name, node);
+      if (cls->members != nullptr) {
+         int count = cls->members->items.size ();
+         for (int i = 0 ; i < count ; i++)
+            classItem (item, cls->members->items [i], depth + 1);
+      }
+      return;
+   }
+   ClassWalker walker (this, parent, depth);
+   node->subitems (& walker);
 }
 
 void Window::treeSelectionChanged (QListViewItem * item)

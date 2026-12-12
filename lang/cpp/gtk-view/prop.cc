@@ -60,6 +60,12 @@ void PropertyView::clear ()
    // GTK1: tabulka ma pevny pocet radku, jednotlive polozky se nedaji smazat
 }
 
+void PropertyView::setSimple (bool simple)
+{
+   // GTK1: combo/entry slouzi i pro pouhe zobrazeni, neni co zjednodusovat
+   (void) simple;
+}
+
 /************************** GTK 1 PROPERTY ITEM ***************************/
 
 void PropertyItem::setup (PropertyView * view, int line)
@@ -273,6 +279,22 @@ PropertyView::PropertyView ()
 void PropertyView::clear ()
 {
    gtk_tree_store_clear (store);
+}
+
+void PropertyView::setSimple (bool simple)
+{
+   // AST properties jsou jen ke cteni: Value sloupec bez checkboxu,
+   // comba a tlacitka - jeden textovy renderer (jinak se hodnota
+   // zobrazuje dvakrat a u kazdeho radku je zaskrtavatko)
+   if (! simple)
+      return;
+   gtk_cell_layout_clear (GTK_CELL_LAYOUT (value_column));
+   GtkCellRenderer * text_renderer = gtk_cell_renderer_text_new ();
+   gtk_tree_view_column_pack_start (value_column, text_renderer, true);
+   gtk_tree_view_column_set_attributes
+      (value_column, text_renderer,
+       "text", VALUE_FIELD,   // attribute and storage field
+       NULL);                 // end of attribute list
 }
 
 /************************** GTK 2 PROPERTY ITEM ***************************/

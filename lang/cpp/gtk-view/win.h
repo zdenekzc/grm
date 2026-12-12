@@ -13,6 +13,10 @@
 #include "prop.h"
 
 class CmmBasic;
+class CmmStat;
+class CmmDeclarator;
+class ClassWalker;
+class NameWalker;
 
 class Window
 {
@@ -21,7 +25,9 @@ class Window
 
       Palette * palette;
       Toolbox * toolbox;
-      TreeView * tree;
+      TreeView * tree;          // AST
+      TreeView * class_tree;    // tridy a deklarace
+      GtkWidget * tree_tabs;    // notebook Classes / AST
       GtkWidget * notebook;
       Edit * edit;
       PropertyView * prop;
@@ -32,6 +38,8 @@ class Window
       GtkWidget * source_page;      // stranka notebooku se zdrojem
       GtkWidget * output_page;      // stranka "Parser output"
       GtkWidget * output_view;      // GtkTextView s vystupem produktu
+      GtkWidget * main_paned;       // GTK4: AST | (notebook | properties)
+      GtkWidget * right_paned;      // GTK4: notebook | properties
       std::string source_path;      // aktualne otevreny soubor
       std::string output_text;      // text produktu (Parser output)
       std::string parse_error;      // chyba parseru/lexeru ("" = ok)
@@ -42,6 +50,16 @@ class Window
       void jumpToNode (CmmBasic * node);
       void showStatus (const std::string & msg);
 
+      // strom trid: tridy, jejich clenove a metody (jako fltk-view)
+      TreeItem * addClassItem (TreeItem * parent, const std::string & label,
+                               CmmBasic * node);
+      void walkClasses (CmmBasic * node, TreeItem * parent, int depth);
+      void classItem (TreeItem * parent, CmmStat * stat, int depth);
+      std::string declaratorName (CmmDeclarator * declarator);
+
+      friend class ClassWalker;
+      friend class NameWalker;
+
    public:
       Window ();
       void loadUI (string fileName);
@@ -49,7 +67,9 @@ class Window
       GtkWidget * windowHandle () const { return handle; }
 
       void openFile (const std::string & path);
+      void openDialog ();
       void parseSource ();
+      void layoutPanes ();   // GTK4: rozmery paned podle sirky okna
 
       int astCount () const { return ast_nodes.size (); }
       bool parseSuccess () const { return parse_ok; }

@@ -39,6 +39,7 @@ class PropertyView
       PropertyView ();
       void example ();
       void clear ();
+      void setSimple (bool simple = true);   // jen text Name/Value
       friend class PropertyItem;
 };
 

@@ -151,6 +151,47 @@ public:
 };
 
 /* ---------------------------------------------------------------------- */
+/* hledani trid v obecnem uzlu (jako fltk-view SubWalker)                  */
+
+class ClassWalker : public TreeIfc
+{
+   Window * win;
+   TreeItem * parent;
+   int depth;
+
+public:
+   ClassWalker (Window * w, TreeItem * p, int d)
+      : win (w), parent (p), depth (d) { }
+
+   void add (string name, CmmBasic * value) override {
+      (void) name;
+      win->walkClasses (value, parent, depth + 1);
+   }
+};
+
+/* jmeno deklaratoru pres subitems (pointer/funkce/pole/vnoreny)          */
+
+class NameWalker : public TreeIfc
+{
+   Window * win;
+   std::string * result;
+
+public:
+   NameWalker (Window * w, std::string * r) : win (w), result (r) { }
+
+   void add (string name, CmmBasic * value) override {
+      (void) name;
+      if (! result->empty () || value == nullptr)
+         return;
+      if (CmmDeclarator * inner = dynamic_cast<CmmDeclarator *> (value)) {
+         std::string sub = win->declaratorName (inner);
+         if (! sub.empty ())
+            * result = sub;
+      }
+   }
+};
+
+/* ---------------------------------------------------------------------- */
 
 #ifndef GTK4
 void menu_bar_add (GtkWidget * mainMenu, GtkWidget * menuItem)
@@ -251,6 +292,8 @@ Window::Window () :
    palette (nullptr),
    toolbox (nullptr),
    tree (nullptr),
+   class_tree (nullptr),
+   tree_tabs (nullptr),
    notebook (nullptr),
    edit (nullptr),
    prop (nullptr),
@@ -258,16 +301,20 @@ Window::Window () :
    source_page (nullptr),
    output_page (nullptr),
    output_view (nullptr),
+   main_paned (nullptr),
+   right_paned (nullptr),
    parse_ok (false)
 {
    #ifdef GTK4
       handle = gtk_application_window_new (app);
+      gtk_window_set_title (GTK_WINDOW (handle), "gtk-view (GTK4)");
       gtk_window_set_default_size (GTK_WINDOW (handle), 1400, 900);
       connect (handle, "destroy", G_CALLBACK (on_window_destroy), NULL);
       GtkWidget * vbox = gtk_box_new (GTK_ORIENTATION_VERTICAL, 0);
       gtk_window_set_child (GTK_WINDOW (handle), vbox);
    #else
       handle = gtk_window_new (GTK_WINDOW_TOPLEVEL);
+      gtk_window_set_title (GTK_WINDOW (handle), "gtk-view");
       gtk_window_set_default_size (GTK_WINDOW (handle), 1400, 900);
       connect (handle, "destroy", gtk_main_quit, NULL);
       GtkWidget * vbox = gtk_vbox_new (false, 0);
@@ -299,24 +346,17 @@ Window::Window () :
       connect (quitItem, "activate", gtk_main_quit, NULL);
    #endif
 
-   /* palette */
+   /* palette + toolbox: puvodni GTK vzor (jen GTK1/2/3); GTK4 ma
+      misto nich jen AST strom, editor a properties */
 
+#ifndef GTK4
    palette = new Palette;
-   #ifdef GTK4
-      gtk_box_append (GTK_BOX (vbox), palette->handle);
-   #else
-      gtk_box_pack_start (GTK_BOX (vbox), palette->handle, FALSE, FALSE, 0);
-   #endif
+   gtk_box_pack_start (GTK_BOX (vbox), palette->handle, FALSE, FALSE, 0);
 
    PalettePage * page = new PalettePage;
    page->setText ("components");
    palette->addPage (page);
 
-   #ifdef GTK4
-      gtk_widget_show (handle);
-   #else
-      gtk_widget_show_all (handle); // load_icon, GTK 1, !?
-   #endif
    PaletteItem * item = new PaletteItem;
    item->setText ("button");
    item->setTooltip ("GtkButton");
@@ -350,80 +390,114 @@ Window::Window () :
    PalettePage * colorPage = new PalettePage;
    colorPage->setText ("colors");
    palette->addPage (colorPage);
+#else
+   /* GTK4: menu bar (GtkPopoverMenuBar); akce app.open/parse/quit */
+   {
+      GMenu * file_model = g_menu_new ();
+      g_menu_append (file_model, "Open .cc", "app.open");
+      g_menu_append (file_model, "Parse C--", "app.parse");
+      g_menu_append (file_model, "Quit", "app.quit");
+      GMenu * bar_model = g_menu_new ();
+      g_menu_append_submenu (bar_model, "File", G_MENU_MODEL (file_model));
+      GtkWidget * menu_bar =
+         gtk_popover_menu_bar_new_from_model (G_MENU_MODEL (bar_model));
+      gtk_box_prepend (GTK_BOX (vbox), menu_bar);
+      g_object_unref (file_model);
+      g_object_unref (bar_model);
+   }
+#endif
 
-   /* hbox */
-
-   #ifdef GTK4
-      GtkWidget * hpaned1 = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
-      gtk_box_append (GTK_BOX (vbox), hpaned1);
-   #else
-      GtkWidget * hpaned1 = gtk_hpaned_new ();
-      gtk_container_add (GTK_CONTAINER (vbox), hpaned1);
-   #endif
-
-   /* toolbox */
-
-   toolbox = new Toolbox;
-   toolbox->introspection ();
-
-   #ifdef GTK4
-      GtkWidget * scroll = gtk_scrolled_window_new ();
-      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-      gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroll), toolbox->handle);
-      gtk_paned_set_start_child (GTK_PANED (hpaned1), scroll);
-   #else
-      GtkWidget * scroll = gtk_scrolled_window_new (NULL, NULL);
-      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroll), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-      gtk_scrolled_window_add_with_viewport (GTK_SCROLLED_WINDOW (scroll), toolbox->handle);
-      gtk_container_add (GTK_CONTAINER (hpaned1), scroll);
-   #endif
-
-   /* tree (AST) */
-
-   #ifdef GTK4
-       GtkWidget * hpaned2 = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
-       gtk_paned_set_end_child (GTK_PANED (hpaned1), hpaned2);
-   #else
-       GtkWidget * hpaned2 = gtk_hpaned_new ();
-       gtk_container_add (GTK_CONTAINER (hpaned1), hpaned2);
-   #endif
+   /* AST tree (spolecny) */
 
    tree = new TreeView;
+   class_tree = new TreeView;
    #ifdef GTK2
       connect (tree->handle, "row-activated", G_CALLBACK (cb_tree_activated), this);
+      connect (class_tree->handle, "row-activated", G_CALLBACK (cb_tree_activated), this);
    #else
       gtk_signal_connect (GTK_OBJECT (tree->handle), "tree_select_row",
                           GTK_SIGNAL_FUNC (cb_tree_activated), this);
+      gtk_signal_connect (GTK_OBJECT (class_tree->handle), "tree_select_row",
+                          GTK_SIGNAL_FUNC (cb_tree_activated), this);
    #endif
 
-   #ifdef GTK4
-      GtkWidget * scroll2 = gtk_scrolled_window_new ();
-      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroll2), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-      gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (scroll2), tree->handle);
-      gtk_paned_set_start_child (GTK_PANED (hpaned2), scroll2);
-   #else
-      GtkWidget * scroll2 = gtk_scrolled_window_new (NULL, NULL);
-      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroll2), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
-      gtk_scrolled_window_add_with_viewport (GTK_SCROLLED_WINDOW (scroll2), tree->handle);
-      gtk_container_add (GTK_CONTAINER (hpaned2), scroll2);
-   #endif
+#ifdef GTK4
+   /* GTK4: [Classes/AST | notebook | properties] */
+   main_paned = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
+   gtk_widget_set_vexpand (main_paned, TRUE);
+   gtk_widget_set_hexpand (main_paned, TRUE);
+   gtk_box_append (GTK_BOX (vbox), main_paned);
 
-   /* notebook: Source + Parser output */
+   tree_tabs = gtk_notebook_new ();
+   {
+      GtkWidget * class_scroll = gtk_scrolled_window_new ();
+      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (class_scroll),
+                                      GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+      gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (class_scroll),
+                                     class_tree->handle);
+      gtk_notebook_append_page (GTK_NOTEBOOK (tree_tabs), class_scroll,
+                                gtk_label_new ("Classes"));
 
-   #ifdef GTK4
-      GtkWidget * hpaned3 = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
-      gtk_paned_set_end_child (GTK_PANED (hpaned2), hpaned3);
-   #else
-      GtkWidget * hpaned3 = gtk_hpaned_new ();
-      gtk_container_add (GTK_CONTAINER (hpaned2), hpaned3);
-   #endif
+      GtkWidget * tree_scroll = gtk_scrolled_window_new ();
+      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (tree_scroll),
+                                      GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+      gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (tree_scroll),
+                                     tree->handle);
+      gtk_notebook_append_page (GTK_NOTEBOOK (tree_tabs), tree_scroll,
+                                gtk_label_new ("AST"));
+   }
+   gtk_paned_set_start_child (GTK_PANED (main_paned), tree_tabs);
+
+   right_paned = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
+   gtk_paned_set_end_child (GTK_PANED (main_paned), right_paned);
 
    notebook = gtk_notebook_new ();
-   #ifdef GTK4
-      gtk_paned_set_start_child (GTK_PANED (hpaned3), notebook);
-   #else
-      gtk_container_add (GTK_CONTAINER (hpaned3), notebook);
-   #endif
+   gtk_paned_set_start_child (GTK_PANED (right_paned), notebook);
+#else
+   /* GTK1/2/3: [toolbox | AST | notebook | properties] */
+
+   GtkWidget * hpaned1 = gtk_hpaned_new ();
+   gtk_box_pack_start (GTK_BOX (vbox), hpaned1, TRUE, TRUE, 0);
+
+   toolbox = new Toolbox;
+   toolbox->introspection ();
+   {
+      GtkWidget * scroll = gtk_scrolled_window_new (NULL, NULL);
+      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroll),
+                                      GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+      gtk_scrolled_window_add_with_viewport (GTK_SCROLLED_WINDOW (scroll),
+                                             toolbox->handle);
+      gtk_container_add (GTK_CONTAINER (hpaned1), scroll);
+   }
+
+   GtkWidget * hpaned2 = gtk_hpaned_new ();
+   gtk_container_add (GTK_CONTAINER (hpaned1), hpaned2);
+   tree_tabs = gtk_notebook_new ();
+   {
+      GtkWidget * class_scroll = gtk_scrolled_window_new (NULL, NULL);
+      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (class_scroll),
+                                      GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+      gtk_scrolled_window_add_with_viewport (GTK_SCROLLED_WINDOW (class_scroll),
+                                             class_tree->handle);
+      gtk_notebook_append_page (GTK_NOTEBOOK (tree_tabs), class_scroll,
+                                gtk_label_new ("Classes"));
+
+      GtkWidget * scroll2 = gtk_scrolled_window_new (NULL, NULL);
+      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (scroll2),
+                                      GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+      gtk_scrolled_window_add_with_viewport (GTK_SCROLLED_WINDOW (scroll2),
+                                             tree->handle);
+      gtk_notebook_append_page (GTK_NOTEBOOK (tree_tabs), scroll2,
+                                gtk_label_new ("AST"));
+   }
+   gtk_container_add (GTK_CONTAINER (hpaned2), tree_tabs);
+
+   GtkWidget * hpaned3 = gtk_hpaned_new ();
+   gtk_container_add (GTK_CONTAINER (hpaned2), hpaned3);
+
+   notebook = gtk_notebook_new ();
+   gtk_container_add (GTK_CONTAINER (hpaned3), notebook);
+#endif
 
    /* source */
 
@@ -432,10 +506,12 @@ Window::Window () :
 
    #ifdef GTK4
       source_page = gtk_scrolled_window_new ();
-      gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (source_page), edit->handle);
+      gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (source_page),
+                                     edit->handle);
    #else
       source_page = gtk_scrolled_window_new (NULL, NULL);
-      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (source_page), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (source_page),
+                                      GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
       gtk_container_add (GTK_CONTAINER (source_page), edit->handle);
       #ifndef GTK2
          // GTK1: GtkText scroluje pres adjustmenty scrolled window
@@ -461,10 +537,12 @@ Window::Window () :
 
    #ifdef GTK4
       output_page = gtk_scrolled_window_new ();
-      gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (output_page), output_view);
+      gtk_scrolled_window_set_child (GTK_SCROLLED_WINDOW (output_page),
+                                     output_view);
    #else
       output_page = gtk_scrolled_window_new (NULL, NULL);
-      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (output_page), GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
+      gtk_scrolled_window_set_policy (GTK_SCROLLED_WINDOW (output_page),
+                                      GTK_POLICY_AUTOMATIC, GTK_POLICY_AUTOMATIC);
       gtk_container_add (GTK_CONTAINER (output_page), output_view);
       #ifndef GTK2
          gtk_text_set_adjustments (GTK_TEXT (output_view),
@@ -477,32 +555,23 @@ Window::Window () :
 
    /* properties */
 
-   #ifdef GTK4
-      GtkWidget * hpaned4 = gtk_paned_new (GTK_ORIENTATION_HORIZONTAL);
-      gtk_paned_set_end_child (GTK_PANED (hpaned3), hpaned4);
-   #else
-      GtkWidget * hpaned4 = gtk_hpaned_new ();
-      gtk_container_add (GTK_CONTAINER (hpaned3), hpaned4);
-   #endif
-
-   #ifdef GTK4
-      gtk_paned_set_position (GTK_PANED (hpaned1), 50);
-      gtk_paned_set_position (GTK_PANED (hpaned2), 50);
-      gtk_paned_set_position (GTK_PANED (hpaned3), 50);
-      gtk_paned_set_position (GTK_PANED (hpaned4), 50);
-   #else
-      gtk_paned_set_position (GTK_PANED (hpaned1), 250);
-      gtk_paned_set_position (GTK_PANED (hpaned2), 500);
-      gtk_paned_set_position (GTK_PANED (hpaned3), 900);
-      gtk_paned_set_position (GTK_PANED (hpaned4), 1150);
-   #endif
+#ifdef GTK4
+   prop = new PropertyView;
+   prop->setSimple (true);   // AST properties: jen Name/Value, bez editoru
+   gtk_paned_set_end_child (GTK_PANED (right_paned), prop->handle);
+#else
+   GtkWidget * hpaned4 = gtk_hpaned_new ();
+   gtk_container_add (GTK_CONTAINER (hpaned3), hpaned4);
 
    prop = new PropertyView;
-   #ifdef GTK4
-      gtk_paned_set_end_child (GTK_PANED (hpaned4), prop->handle);
-   #else
-      gtk_container_add (GTK_CONTAINER (hpaned4), prop->handle);
-   #endif
+   prop->setSimple (true);   // AST properties: jen Name/Value, bez editoru
+   gtk_container_add (GTK_CONTAINER (hpaned4), prop->handle);
+
+   /* sirky: toolbox 200, AST 220, notebook 420, zbytek properties */
+   gtk_paned_set_position (GTK_PANED (hpaned1), 200);
+   gtk_paned_set_position (GTK_PANED (hpaned2), 220);
+   gtk_paned_set_position (GTK_PANED (hpaned3), 420);
+#endif
 
    /* statusbar */
 
@@ -512,11 +581,6 @@ Window::Window () :
       gtk_box_append (GTK_BOX (vbox), statusbar);
    #else
       gtk_box_pack_start (GTK_BOX (vbox), statusbar, FALSE, FALSE, 0);
-   #endif
-
-   #ifdef GTK4
-      gtk_widget_show (handle);
-   #else
       gtk_widget_show_all (handle);
    #endif
 }
@@ -524,6 +588,26 @@ Window::Window () :
 void Window::showStatus (const std::string & msg)
 {
    gtk_statusbar_push (GTK_STATUSBAR (statusbar), 1, msg.c_str ());
+}
+
+void Window::layoutPanes ()
+{
+#ifdef GTK4
+   if (main_paned == nullptr || right_paned == nullptr)
+      return;
+   int width = gtk_widget_get_width (handle);
+   int tree_width = width / 4;
+   if (tree_width < 220) tree_width = 220;
+   if (tree_width > 420) tree_width = 420;
+   gtk_paned_set_position (GTK_PANED (main_paned), tree_width);
+
+   int right_width = gtk_widget_get_width (right_paned);
+   int prop_width = right_width / 3;
+   if (prop_width < 260) prop_width = 260;
+   if (prop_width > 420) prop_width = 420;
+   if (prop_width < right_width)
+      gtk_paned_set_position (GTK_PANED (right_paned), right_width - prop_width);
+#endif
 }
 
 /* ---------------------------------------------------------------------- */
@@ -584,7 +668,13 @@ void Window::parseSource ()
       ast_nodes.push_back (ast);
       TreeFiller filler (& ast_nodes, root, 1);
       ast->subitems (& filler);
+      tree->expandAll ();   // cely AST rozbaleny
       fillProperties (ast);
+
+      /* druhy strom: tridy a deklarace */
+      class_tree->clear ();
+      walkClasses (ast, nullptr, 0);
+      class_tree->expandAll ();
 
       /* produkt: soubor pres cmm_comp (realne predikaty, jako fltk-view),
          jinak generovany produkt se stuby */
@@ -637,6 +727,83 @@ void Window::fillProperties (CmmBasic * node)
 void Window::fillTree (CmmBasic * tree_node)
 {
    (void) tree_node;   // strom se stavi v parseSource (koren + TreeFiller)
+}
+
+/* ---------------------------------------------------------------------- */
+/* strom trid: tridy, jejich clenove a metody (jako fltk-view)             */
+
+TreeItem * Window::addClassItem (TreeItem * parent, const std::string & label,
+                                 CmmBasic * node)
+{
+   TreeItem * item = new TreeItem;
+   item->setText (label);
+   item->setData (node);
+   if (parent != nullptr)
+      parent->add (item);
+   else
+      class_tree->add (item);
+   return item;
+}
+
+std::string Window::declaratorName (CmmDeclarator * declarator)
+{
+   if (declarator == nullptr)
+      return "";
+   if (CmmBasicDeclarator * basic =
+          dynamic_cast<CmmBasicDeclarator *> (declarator)) {
+      CmmSimpleName * simple = dynamic_cast<CmmSimpleName *> (basic->qual_name);
+      return simple != nullptr ? simple->id : std::string ();
+   }
+   std::string result;
+   NameWalker walker (this, & result);
+   declarator->subitems (& walker);
+   return result;
+}
+
+void Window::classItem (TreeItem * parent, CmmStat * stat, int depth)
+{
+   if (stat == nullptr || depth > 12)
+      return;
+   if (dynamic_cast<CmmClassDecl *> (stat) != nullptr) {
+      walkClasses (stat, parent, depth);   // vnorena trida
+      return;
+   }
+   CmmSimpleDecl * decl = dynamic_cast<CmmSimpleDecl *> (stat);
+   if (decl == nullptr)
+      return;
+   bool is_method = decl->body != nullptr;
+   int count = decl->items.size ();
+   for (int i = 0 ; i < count ; i++) {
+      CmmSimpleItem * item = decl->items.get (i);
+      if (item == nullptr || item->declarator == nullptr)
+         continue;
+      std::string name = declaratorName (item->declarator);
+      if (name.empty ())
+         continue;
+      addClassItem (parent, name + (is_method ? " ()" : ""), stat);
+   }
+}
+
+void Window::walkClasses (CmmBasic * node, TreeItem * parent, int depth)
+{
+   if (node == nullptr || depth > 12)
+      return;
+   CmmClassDecl * cls = dynamic_cast<CmmClassDecl *> (node);
+   if (cls != nullptr) {
+      std::string name = "?";
+      if (cls->simp_name != nullptr)
+         name = cls->simp_name->id;
+      TreeItem * item = addClassItem (parent, "class " + name, node);
+      if (cls->members != nullptr) {
+         int count = cls->members->items.size ();
+         for (int i = 0 ; i < count ; i++)
+            classItem (item, cls->members->items [i], depth + 1);
+      }
+      return;   // cleny prochazeni vyse
+   }
+   /* obecny uzel: deti pres generovane subitems () */
+   ClassWalker walker (this, parent, depth);
+   node->subitems (& walker);
 }
 
 void Window::jumpToNode (CmmBasic * node)
@@ -731,11 +898,8 @@ static void on_file_opened (GObject * source, GAsyncResult * result, gpointer da
 }
 #endif
 
-void Window::cb_open (GtkWidget * widget, gpointer data)
+void Window::openDialog ()
 {
-   (void) widget;
-   Window * win = (Window *) data;
-
 #ifdef GTK4
    GtkFileDialog * dialog = gtk_file_dialog_new ();
    gtk_file_dialog_set_title (dialog, "Open a .cc file");
@@ -751,12 +915,12 @@ void Window::cb_open (GtkWidget * widget, gpointer data)
    gtk_file_dialog_set_filters (dialog, G_LIST_MODEL (filters));
    g_object_unref (filters);
 
-   gtk_file_dialog_open (dialog, GTK_WINDOW (win->handle), NULL,
-                         on_file_opened, win);
+   gtk_file_dialog_open (dialog, GTK_WINDOW (handle), NULL,
+                         on_file_opened, this);
    g_object_unref (dialog);
 #elif defined (GTK2)
    GtkWidget * dialog = gtk_file_chooser_dialog_new ("Open a .cc file",
-      GTK_WINDOW (win->handle), GTK_FILE_CHOOSER_ACTION_OPEN,
+      GTK_WINDOW (handle), GTK_FILE_CHOOSER_ACTION_OPEN,
       "_Cancel", GTK_RESPONSE_CANCEL,
       "_Open", GTK_RESPONSE_ACCEPT, NULL);
 
@@ -770,14 +934,14 @@ void Window::cb_open (GtkWidget * widget, gpointer data)
    if (gtk_dialog_run (GTK_DIALOG (dialog)) == GTK_RESPONSE_ACCEPT) {
       char * path = gtk_file_chooser_get_filename (GTK_FILE_CHOOSER (dialog));
       if (path != nullptr) {
-         win->openFile (path);
+         openFile (path);
          g_free (path);
       }
    }
    gtk_widget_destroy (dialog);
 #else
    GtkWidget * fs = gtk_file_selection_new ("Open a .cc file");
-   gtk_object_set_data (GTK_OBJECT (fs), "window", win);
+   gtk_object_set_data (GTK_OBJECT (fs), "window", this);
    gtk_signal_connect (GTK_OBJECT (GTK_FILE_SELECTION (fs)->ok_button),
                        "clicked", GTK_SIGNAL_FUNC (fs_ok), fs);
    gtk_signal_connect (GTK_OBJECT (GTK_FILE_SELECTION (fs)->cancel_button),
@@ -785,6 +949,12 @@ void Window::cb_open (GtkWidget * widget, gpointer data)
    gtk_window_set_modal (GTK_WINDOW (fs), TRUE);
    gtk_widget_show (fs);
 #endif
+}
+
+void Window::cb_open (GtkWidget * widget, gpointer data)
+{
+   (void) widget;
+   ((Window *) data)->openDialog ();
 }
 
 void Window::cb_parse (GtkWidget * widget, gpointer data)
@@ -845,10 +1015,51 @@ static bool start_batch = false;
 static const char * start_file = NULL;
 static int start_status = 0;
 
+static void action_open (GSimpleAction * action, GVariant * parameter,
+                         gpointer data)
+{
+   (void) action;
+   (void) parameter;
+   ((Window *) data)->openDialog ();
+}
+
+static void action_parse (GSimpleAction * action, GVariant * parameter,
+                          gpointer data)
+{
+   (void) action;
+   (void) parameter;
+   ((Window *) data)->parseSource ();
+}
+
+static void action_quit (GSimpleAction * action, GVariant * parameter,
+                         gpointer data)
+{
+   (void) action;
+   (void) parameter;
+   (void) data;
+   if (app != NULL)
+      g_application_quit (G_APPLICATION (app));
+}
+
+static const GActionEntry view_actions [] = {
+   { "open",  action_open,  NULL, NULL, NULL },
+   { "parse", action_parse, NULL, NULL, NULL },
+   { "quit",  action_quit,  NULL, NULL, NULL },
+};
+
+static gboolean layout_idle (gpointer data)
+{
+   ((Window *) data)->layoutPanes ();
+   return G_SOURCE_REMOVE;
+}
+
 void activate (GtkApplication* application, gpointer user_data)
 {
    (void) user_data;
    Window * win = new Window ();
+
+   g_action_map_add_action_entries (G_ACTION_MAP (application), view_actions,
+                                    G_N_ELEMENTS (view_actions), win);
 
    if (start_file != NULL)
       win->openFile (start_file);
@@ -867,6 +1078,7 @@ void activate (GtkApplication* application, gpointer user_data)
    }
 
    gtk_window_present (GTK_WINDOW (win->windowHandle ()));
+   g_idle_add (layout_idle, win);
 }
 #endif
 
@@ -897,7 +1109,9 @@ extern "C" int main (int argc, char * argv [])
       start_parse = parse;
       start_batch = batch;
       start_file = open_file;
-      app = gtk_application_new ("org.gtk.example", G_APPLICATION_FLAGS_NONE);
+      // NON_UNIQUE: kazde spusteni je samostatna instance (jinak druhy
+      // start jen aktivuje prvni a jeho --parse/soubor se ignoruji)
+      app = gtk_application_new ("org.gtk.example", G_APPLICATION_NON_UNIQUE);
       g_signal_connect (app, "activate", G_CALLBACK (activate), NULL);
       /* GApplication odmita nezname volby (--batch, --parse) i soubor;
          argumenty jsme uz rozebrali sami, predame jen jmeno programu */

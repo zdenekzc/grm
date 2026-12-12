@@ -103,6 +103,11 @@ void TreeView::clear ()
    gtk_clist_clear (GTK_CLIST (handle));
 }
 
+void TreeView::expandAll ()
+{
+   gtk_ctree_expand_recursive (GTK_CTREE (handle), NULL);
+}
+
 void TreeItem::add (TreeItem * item)
 {
     item->setup (tree, node);
@@ -233,6 +238,11 @@ void TreeView::add (TreeItem * item)
 void TreeView::clear ()
 {
    gtk_tree_store_clear (store);
+}
+
+void TreeView::expandAll ()
+{
+   gtk_tree_view_expand_all (GTK_TREE_VIEW (handle));
 }
 
 void TreeItem::add (TreeItem * item)

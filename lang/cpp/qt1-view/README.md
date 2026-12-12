@@ -14,9 +14,10 @@ Obdoba [`gtk-view`](../gtk-view/) a [`fltk-view`](../fltk-view/), ale v Qt 1.44
 - `File > Open ...` — soubor do editoru (`QMultiLineEdit`).
 - `File > Parse C--` — text z editoru (`openString`) projde generovaným
   parserem; chyby přes `error_jump` (`inf.h`), ne výjimky.
-- AST strom vlevo (`subitems ()`), vlastnosti vybraného uzlu vpravo
-  (`properties ()`), klik na uzel (`selectionChanged`) skočí na řádek
-  (`Edit::select`); `QMultiLineEdit` vespod je `Parser output`.
+- Vlevo dva stromy pod sebou: **Classes** (třídy, členové, metody) a **AST**
+  (`subitems ()`); vlastnosti vybraného uzlu vpravo (`properties ()`), klik
+  na uzel (`selectionChanged`) skočí na řádek (`Edit::select`);
+  `QMultiLineEdit` vespod je `Parser output`.
 - Produkt s reálnými predikáty přes `lang/vala/view/product.py`; když zdroj
   není z disku, použije se generovaný `Product` (`TextOutput::toString`).
 

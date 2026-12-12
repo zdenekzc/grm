@@ -3,7 +3,6 @@
 
 #include <qmainwindow.h>
 
-// #include <qtabwidget.h>
 #include <qsplitter.h>
 
 #include "edit.h"
@@ -17,11 +16,16 @@
 
 #include <qtableview.h>
 
+#include <string>
 #include <vector>
 
 /* ---------------------------------------------------------------------- */
 
 class CmmBasic;
+class CmmStat;
+class CmmDeclarator;
+class ClassWalker;
+class NameWalker;
 
 class Window : public QMainWindow
 {
@@ -36,7 +40,9 @@ private :
     QPopupMenu * viewMenu;
     QPopupMenu * runMenu;
 
-    Tree * tree;
+    Tree * tree;          // AST
+    Tree * class_tree;    // tridy a deklarace
+    QSplitter * tree_split;   // Qt1 nema QTabWidget - stromy pod sebou
     QListView * prop;
 
     // QTabWidget * tabs;
@@ -69,6 +75,16 @@ private:
     void fillProperties (CmmBasic * node);
     void jumpToNode (CmmBasic * node);
     void showStatus (const char * msg);
+
+    // strom trid: tridy, jejich clenove a metody (jako fltk-view)
+    QListViewItem * addClassItem (QListViewItem * parent,
+                                  const std::string & label, CmmBasic * node);
+    void walkClasses (CmmBasic * node, QListViewItem * parent, int depth);
+    void classItem (QListViewItem * parent, CmmStat * stat, int depth);
+    std::string declaratorName (CmmDeclarator * declarator);
+
+    friend class ClassWalker;
+    friend class NameWalker;
 
     QPopupMenu * addTopMenu (QString title);
     void addMenuItem (QPopupMenu * menu, QString title, QObject * obj, const char * slot, const char * shortcut = NULL);
