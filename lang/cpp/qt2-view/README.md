@@ -7,7 +7,7 @@ strom se bere z `/big/build-qt/_library/qt-2.2.2`, `make QDIR=...` ho přepne).
 ## Co je zapojené
 
 - `translate-cmm.sh` — vygeneruje `cmm_parser.{h,cpp}` a
-  `cmm_product.{h,cpp}` z `cmm-example/cmm.g` (stejné nastavení jako
+  `cmm_product.{h,cpp}` z `cmm/cmm.g` (stejné nastavení jako
   `tests/test_parser_in.py --lang cpp`).
 - Runtime se nelinkuje odsud: makefile bere `lang/cpp/utils`; `parser_lexer.h`
   odtud definuje `TreeIfc`/`PropertyIfc` a `ParserLexer`.

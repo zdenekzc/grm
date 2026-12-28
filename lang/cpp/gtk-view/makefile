@@ -69,7 +69,7 @@ $(BIN): $(SOURCES)
 
 $(GENERATED): $(STAMP)
 
-$(STAMP): ../../../cmm-example/cmm.g translate-cmm.sh
+$(STAMP): ../../../cmm/cmm.g translate-cmm.sh
 	sh translate-cmm.sh
 	@mkdir -p $(OUT)
 	touch $@

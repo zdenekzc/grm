@@ -7,7 +7,7 @@ zapojený stejně jako v ostatních views.
 ## Co je zapojené
 
 - `translate-cmm.sh` — vygeneruje `cmm_parser.{h,cpp}` a
-  `cmm_product.{h,cpp}` z `cmm-example/cmm.g` (`cparser.py`,
+  `cmm_product.{h,cpp}` z `cmm/cmm.g` (`cparser.py`,
   `cproduct.py`, stejné nastavení jako `tests/test_parser_in.py --lang cpp`).
 - Runtime se nelinkuje odsud: makefile bere `lang/cpp/utils`
   (`textio`, `envio`, `str`, `conv`, `inf`), `parser_lexer.h` z něj

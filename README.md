@@ -23,11 +23,11 @@ teaching.
   (lexer base, input/output, code-generation infrastructure, ...); they
   originate from the [simple-view](https://github.com/zdenekzc/simple-view)
   project.
-- `cmm-example/` — the C-- example language written in **Python**: its grammar,
+- `cmm/` — the C-- example language written in **Python**: its grammar,
   compiler and generated parser/product, a working example of the toolkit
   in use.
 - `tests/` — test scripts with their example sources: `tests/examples/`
-  holds C-- programs (compiled and run by `cmm-example/cmm_iced.py`),
+  holds C-- programs (compiled and run by `cmm/cmm_iced.py`),
   `tests/t-examples/` holds `.t` GUI examples wired into the IDE's
   Examples menu. See [tests/README.md](tests/README.md).
 
