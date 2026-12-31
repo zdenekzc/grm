@@ -104,3 +104,7 @@ lang/cpp/qt3-view/cmm_parser.cpp
 lang/cpp/qt3-view/cmm_product.h
 lang/cpp/qt3-view/cmm_product.cpp
 lang/cpp/qt3-view/view.moc
+
+# Grammar menu, to Pascal Parser (grm/gram_plugin.py) on cmm.g
+cmm/cmm_parser.pas
+cmm/cmm_product.pas
